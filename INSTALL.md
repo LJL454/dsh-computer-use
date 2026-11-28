@@ -2,7 +2,11 @@
 
 桌面后端改为随包提供的独立编译程序 backend/dsh-worker.exe，保留原有协议与功能。正常运行不再启动 PowerShell 或动态编译 C#；Windows 需具备 .NET Framework 4.8。开发构建命令为 node native/worker/build.mjs，安装用户不需要 SDK。版本号保持 1.50.1，以 releaseBuildId 和文件哈希区分构建；已发布到 npm 的同名同版本不能覆盖，此次先交付本地安装包。
 
-# 安装与排障（电脑操作 · dsh-computer-use 1.40.3）
+# 安装与排障（电脑操作）
+
+## 插件市场
+
+在 DeepSeek Harness 的「设置 → 实验性功能」启用「自定义插件市场」。在插件市场的「发现」页添加源 `https://ljl454.github.io/dsh-computer-use/index.json`，搜索「电脑操作」并安装。更新后若插件提示磁盘版本已变化，重启 DeepSeek Harness。
 
 ## 最快装法：一条命令
 
@@ -328,21 +332,22 @@ node (Join-Path $PluginRoot 'doctor.mjs') --diagnostic "<报告文件>" --no-pro
 
 `link:` 安装卸载后，插件目录仍可保留；删除它之前先确认 profile 不再引用。
 
-## 5. 从三个旧包迁移
+## 5. 从旧包迁移
 
-旧包：`@local/dsh-token-guard`、`@local/dsh-app-launch`。功能对应：
+旧包：`@local/dsh-app-launch`（`@local/dsh-token-guard` 那部分已在 2.91.0 删除，不再需要迁移它的配置）。
+功能对应：
 
 | 旧包 | 新位置 |
 | --- | --- |
-| `@local/dsh-token-guard` | `config.tokenGuard`（键名不变） |
 | `@local/dsh-app-launch` | `config.appLaunch`（键名不变） |
+| `@local/dsh-token-guard` | **已移除**：shell 返回交回宿主，`config.tokenGuard` 不再被读取 |
 | 旧 token-guard 的三个预设 | `presets/` 独立 bundle |
 
 顺序：
 
 1. 记录实际启用的旧包、旧 bundle 行、用户手写 patch；
 2. 备份 profile 的 `package.json` 与 `cordis.patch.yml`；
-3. 迁移旧配置到 `tokenGuard` / `appLaunch`；
+3. 迁移旧配置到 `appLaunch`；`tokenGuard` 段可以整段删掉（留着也只会被忽略）；
 4. 完整退出 DSH；
 5. 移除明确重复的旧包/旧行（**卸载包 ≠ 自动删除用户手写 patch**）；
 6. 安装完整新目录，重启；

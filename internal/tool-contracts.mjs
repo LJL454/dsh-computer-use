@@ -95,17 +95,105 @@ export const SCREENSHOT_VALUE_SCHEMA = {
     height: { type: 'integer', required: true },
     imageWidth: { type: 'integer', required: true },
     imageHeight: { type: 'integer', required: true },
+    // 方案 P0-2：这张图是在什么策略下产生的、重取过几次、为什么。没有它，"为什么是 2048 而不是
+    // 2560"只能靠调用方猜；有了它，尺寸变化是一次可以核对的决定。
+    imageBudget: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'The image policy this capture ran under, and whether it had to re-capture smaller.',
+      properties: {
+        detail: { type: 'string', required: true, enum: ['high', 'original', 'legacy'] },
+        attempts: { type: 'integer', required: true },
+        maxEdge: { type: 'integer', required: true },
+        maxBytes: { type: 'integer', required: true },
+        scale: { type: 'number', required: true },
+        autoScaled: { type: 'boolean', required: true },
+        reasons: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    // 方案 P2-7：只有显式要"留作证据"时才出现。临时图在回合结束被清理，交付物不会。
+    deliverable: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Present only when the caller asked for a deliverable: a copy this plugin keeps, with a link that can be opened.',
+      properties: {
+        id: { type: 'string', required: true },
+        url: { type: 'string', required: true },
+        path: { type: 'string', required: true },
+        bytes: { type: 'integer', required: true },
+        sha256: { type: 'string', required: true },
+        mediaType: { type: 'string', required: true },
+        expiresAt: { type: 'integer', required: true },
+      },
+    },
     scale: { type: 'number', required: true },
     format: { type: 'string', required: true },
     bytes: { type: 'integer', required: true },
-    x: { type: 'integer', required: true },
-    y: { type: 'integer', required: true },
-    displays: { type: 'string', required: true },
+    // 方案 P0-1 / K02：`x`/`y`/`cursor`/`displays` 从 required 改为**可选**。理由不是宽松，而是
+    // 诚实：Windows Graphics Capture 按窗口取像素，它给得出"这扇窗的像素"，却给不出"这扇窗在桌面
+    // 的哪个点"——后者来自窗口枚举。两者都拿到、且尺寸一致时才是可行动的帧；拿不到时这里**不写
+    // 0**（0 是一个真实坐标，会让人点到屏幕左上角），而是省略，并由 `capture.geometryKnown:false`
+    // 与 `capture.geometryReason` 说明为什么。
+    x: { type: 'integer', description: 'Left edge of this frame on the virtual desktop; absent when the mapping is unknown (see `capture.geometryKnown`).' },
+    y: { type: 'integer', description: 'Top edge of this frame on the virtual desktop; absent when the mapping is unknown.' },
+    displays: { type: 'string', description: 'A one-line-per-display description of the desktop at capture time. Absent when the backend did not enumerate displays (a window-only capture).' },
     cursor: {
       type: 'object',
       additionalProperties: false,
-      required: true,
-      properties: { x: { type: 'integer', required: true }, y: { type: 'integer', required: true } },
+      description: 'Cursor position at capture time. Absent when it was not read.',
+      properties: { x: { type: 'integer' }, y: { type: 'integer' } },
+    },
+    // 方案 P0-1 / K02 的回执块：像素是**怎么**来的，以及关于它**知道什么**。provider 与 surface 是
+    // 两件事——surface 说观察对象，provider 说取像素的方式，backend 说最后谁真的答了。
+    capture: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'How these pixels were obtained and what is known about them. `geometryKnown: false` means this frame is for reading only: an image pixel has no known place on the desktop.',
+      properties: {
+        providerRequested: { type: 'string', required: true, enum: ['auto', 'printwindow', 'wgc', 'dxgi'] },
+        backend: { type: 'string', required: true, enum: ['printwindow', 'wgc', 'unknown'] },
+        sourceKind: { type: 'string', required: true },
+        geometryKnown: { type: 'boolean', required: true },
+        displayOnly: { type: 'boolean', required: true },
+        fallbackReason: { type: 'string' },
+        sourceRect: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            x: { type: 'integer', required: true },
+            y: { type: 'integer', required: true },
+            width: { type: 'integer', required: true },
+            height: { type: 'integer', required: true },
+          },
+        },
+        geometryReason: { type: 'string' },
+        sizeMismatch: { type: 'object', additionalProperties: true },
+        contentSize: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { width: { type: 'integer', required: true }, height: { type: 'integer', required: true } },
+        },
+        encodedSize: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { width: { type: 'integer', required: true }, height: { type: 'integer', required: true } },
+        },
+        attachedSize: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { width: { type: 'integer', required: true }, height: { type: 'integer', required: true } },
+        },
+        spanMs: { type: 'integer' },
+        sampledAt: { type: 'string' },
+        producerGeneration: { type: 'string' },
+        // 方案 §八.3：这一帧是**采来的**还是**复用的**，以及复用的时候它在新鲜度与编码策略上的位置。
+        // 三个键都是"只在为真时出现"，所以缺省就是"没有这回事"，不需要 `false`。
+        // `reused` 在这里说的是**帧**（会话缓存里的旧像素），与顶层那个"这些字节已经在附件库里"不是同一件事。
+        reused: { type: 'boolean', description: 'True when the delivered pixels are a reuse of the frame this capture session already held: nothing was sampled or encoded for this call.' },
+        stale: { type: 'boolean', description: 'True when the delivered pixels are a reuse of an older frame: no new frame arrived and nothing was sampled or encoded for this call. A stale image is never reported as freshly captured.' },
+        policyAdjusted: { type: 'boolean', description: 'True when a stale image was reused although the requested image policy (detail/maxEdge/maxBytes/quality) differs from the cached encode. The image is older and its encoded size is not necessarily the one this call asked for.' },
+        note: { type: 'string' },
+      },
     },
     activeWindow: { type: 'string', required: true },
     source: { type: 'string' },
@@ -122,11 +210,11 @@ export const SCREENSHOT_VALUE_SCHEMA = {
     //   imageWidth/Height the file on disk, as the encoder sized it
     //   attachment        what the host delivered to the model, once it has said
     surfaceKind: { type: 'string', description: "Which bitmap the pixels came from: 'wholeWindow' (that window drew itself), 'clientArea' (its client area only), 'screenRegion', 'display' or 'virtualDesktop'." },
-    units: { type: 'string', description: "The coordinate space every number in this receipt is in. Always 'physicalPixels': the desktop's own pixels, not the virtualized logical ones a DPI-unaware process would see — which is why a click coordinate and a region coordinate are the same kind of number here." },
+    units: { type: 'string', description: "Every number in this receipt is in physical pixels: the desktop's own, not the virtualized ones a DPI-unaware process sees. A click coordinate and a region coordinate are the same kind of number." },
     surface: {
       type: 'object',
       additionalProperties: false,
-      description: 'The source bitmap and where it sits on the desktop. Its size is the bitmap\'s own; the frame may be a crop of it.',
+      description: 'The source bitmap and where it sits. Its size is the bitmap\'s own; the frame may be a crop of it.',
       properties: {
         kind: { type: 'string', required: true },
         x: { type: 'integer', required: true },
@@ -147,12 +235,12 @@ export const SCREENSHOT_VALUE_SCHEMA = {
       },
     },
     scaleRequested: { type: 'number', description: 'The `scale` argument exactly as it was passed.' },
-    scaleEffective: { type: 'number', description: 'The scale the image was actually produced at. It differs from `scaleRequested` when a magnification was asked for, because this backend only downscales — and the difference is stated rather than silently resolved.' },
+    scaleEffective: { type: 'number', description: 'The scale the image was actually produced at. Differs from `scaleRequested` when magnification was asked for: this backend only downscales, and says so instead of resolving it silently.' },
     scaleNote: { type: 'string', description: 'Why the effective scale is not the requested one.' },
     windowRect: {
       type: 'object',
       additionalProperties: false,
-      description: 'The whole window\'s rectangle on the desktop at capture time — separate from this frame\'s own geometry, which may be a crop of it. With `surface` and `crop` it is what makes "the window was not where I thought" distinguishable from "the projection was wrong".',
+      description: 'The whole window\'s rectangle at capture time — separate from this frame\'s own geometry, which may be a crop. With `surface` and `crop` it separates "the window was not where I thought" from "the projection was wrong".',
       properties: {
         x: { type: 'integer', required: true },
         y: { type: 'integer', required: true },
@@ -160,7 +248,7 @@ export const SCREENSHOT_VALUE_SCHEMA = {
         height: { type: 'integer', required: true },
       },
     },
-    captureSpanMs: { type: 'integer', description: 'How long the capture itself took inside the worker (settle floor + stability poll + pixels + encode), as a duration. The frame\'s own instants live on the worker\'s clock and are not comparable across processes, so the span is what travels.' },
+    captureSpanMs: { type: 'integer', description: 'How long the capture took inside the worker (settle floor + stability poll + pixels + encode). Frame instants are on the worker\'s clock and not comparable across processes; the span is what travels.' },
     attachment: {
       type: 'object',
       additionalProperties: false,
@@ -185,6 +273,20 @@ export const SCREENSHOT_VALUE_SCHEMA = {
     },
     unchanged: { type: 'boolean' },
     reused: { type: 'boolean' },
+    // 复核第 4 条 / C1+C2：这一帧是**采来的**还是**复用上一次的**，以及判定的内容摘要。
+    // 命中时 `captureMs` 为 0、`reused`/`unchanged` 都为 true——"你看到的是上一次那一帧"必须是可读的事实。
+    cache: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Whether the pre-encode content check reused an earlier capture of the same region (digest identical, same parameters, same session).',
+      properties: {
+        hit: { type: 'boolean', required: true },
+        digest: { type: 'string' },
+        ageMs: { type: 'integer' },
+        // 复用来的这一帧在本轮交付里的身份换了新的 id：旧 id 记在这里，可追但不复用。
+        reusedFrom: { type: 'string', description: 'The frame id this delivery was reused from. The frame id in this receipt is a new one: a reused image is a new observation, so a token is never given an older timestamp.' },
+      },
+    },
     clipped: { type: 'boolean' },
     timing: {
       type: 'object',
@@ -199,6 +301,7 @@ export const SCREENSHOT_VALUE_SCHEMA = {
         settleMs: { type: 'integer', description: 'The settle floor this capture actually spent waiting for the compositor.' },
         pollMs: { type: 'integer', description: 'The stability poll this capture actually spent.' },
         polls: { type: 'integer', description: 'How many samples the poll took.' },
+        cached: { type: 'boolean', description: 'True when this frame came from the pre-encode cache instead of a capture: `captureMs` and `admitMs` are then 0, because nothing was captured or admitted.' },
       },
     },
     settledMs: { type: 'integer' },
@@ -214,7 +317,7 @@ export const SCREENSHOT_VALUE_SCHEMA = {
     related: {
       type: 'array',
       items: { type: 'object', additionalProperties: true },
-      description: "With captures: related, every window that was considered, front to back, with what decided it: owner chain, relation, rect, visibility, minimized, real z-rank, and when it was observed.",
+      description: "With captures: related, every window considered, front to back, and what decided it: owner chain, relation, rect, visibility, minimized, z-rank, observation time.",
     },
     omitted: {
       type: 'array',
@@ -236,6 +339,7 @@ export const UIA_NODE_SCHEMA = {
     depth: { type: 'integer', required: true },
     name: { type: 'string', required: true },
     controlType: { type: 'string', required: true },
+    runtimeId: { type: 'string' },
     automationId: { type: 'string', required: true },
     className: { type: 'string', required: true },
     enabled: { type: 'boolean', required: true },
@@ -283,6 +387,13 @@ export const UIA_TEXT_RANGE_SCHEMA = {
     value: { type: 'string' },
     truncated: { type: 'boolean' },
     note: { type: 'string' },
+    // B12：这个字段**从哪来、读了多少**。它们不是"整篇文档有多长"的断言：
+    // `coverage: 'scanned_prefix'` 明确说"提前停止，尾部只是已扫描前缀的尾部"。
+    source: { type: 'string', description: "Where the text came from: 'string' (small, fast path), 'chunked_string' (already in memory, chunked), 'file' (bounded seek read) or 'unreadable'." },
+    coverage: { type: 'string', description: "What was covered: 'whole', 'head_tail', or 'scanned_prefix' when the scan stopped early — the tail is then the end of the scanned prefix, not the end of the document." },
+    sizeKnown: { type: 'boolean', description: 'False when the total size was never measured; do not infer it from the returned length.' },
+    scannedBytes: { type: 'integer', description: 'Bytes actually decoded or read for this field.' },
+    scanTruncated: { type: 'boolean', description: 'True when the scan budget stopped the read, so `scannedBytes` is a prefix, not the whole input.' },
   },
 };
 
@@ -320,6 +431,12 @@ export const UIA_TEXT_SCHEMA = {
         ref: { type: 'string' },
         truncated: { type: 'boolean' },
         note: { type: 'string' },
+        // B12: same provenance fields as the range schema (a focused value can also be summarised).
+        source: { type: 'string' },
+        coverage: { type: 'string' },
+        sizeKnown: { type: 'boolean' },
+        scannedBytes: { type: 'integer' },
+        scanTruncated: { type: 'boolean' },
       },
     },
     selection: { ...UIA_TEXT_RANGE_SCHEMA, description: 'The text selected inside the target control.' },
@@ -452,12 +569,298 @@ export const UIA_STATE_SCHEMA = {
   },
 };
 
+/* -------------------------------------------------------------------------- */
+/* 严格后台：启动参数与回执（方案第二阶段 §3；方案附录"代码改动顺序"第 1、4 项）      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `computer_browser` 的启动方式：`managed` 是现有那条（有窗口、可 show/hide），`headless` 是第二阶段
+ * 新增的独立无头实例（不建窗口、不抢焦点、不发送 `Target.activateTarget`）。
+ */
+export const BROWSER_LAUNCH_MODES = Object.freeze(['managed', 'headless']);
+
+/** `computer_browser` 的 profile 类别：默认 persistent 跨对话/重启保留登录与 Cookie，temporary 仅在明确要求无痕时使用。 */
+export const BROWSER_PROFILE_MODES = Object.freeze(['persistent', 'temporary']);
+
+/** 递归冻结：这几份 schema 会被多个工具共享，谁都不该就地改它（改一份等于悄悄改三个工具）。 */
+function freezeDeep(value) {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) freezeDeep(child);
+  return Object.freeze(value);
+}
+
+/**
+ * `computer_browser` 的两个**可选**新参数（方案第二阶段 §3.1）。
+ *
+ * 省略 = 现有行为：managed 启动 + 现有持久 profile 配置，所以旧调用一字不改仍然合法。字段本身不写
+ * `required`，schema 也没有顶层 `required` 列表——"可选"不是靠调用方自觉，而是一开始就没被要求。
+ */
+export const COMPUTER_BROWSER_LAUNCH_PARAMETERS = freezeDeep({
+  mode: {
+    type: 'string',
+    enum: BROWSER_LAUNCH_MODES,
+    description: "'headless' 在后台运行，并在 DSH 右侧边栏「后台浏览器」实时预览与接管；'managed' 启动桌面窗口。默认随当前会话模式，后台模式缺省 headless。headless 与 visible:true 互斥。",
+  },
+  profile_mode: {
+    type: 'string',
+    enum: BROWSER_PROFILE_MODES,
+    description: "后台浏览器默认 persistent（建议直接省略本参数）：跨对话与重启持久保留登录态、Cookie 与网站资料。仅当用户明确要求无痕/全新空白环境时才传 temporary（关闭后清空）。同一持久资料目录一次只由一个活动实例写入。",
+  },
+});
+
+/**
+ * 浏览器回执里"绑在哪个页面、哪一代文档"的那一段。
+ *
+ * 由 `browser/actions.mjs` 在严格路径上产出（`binding: { targetId, cdpSessionId, mappedTargetId,
+ * documentGeneration }`）。一次调用结束时绑定换过，之前发的 ref 就不能按旧页面用——所以这段是**事实**，
+ * 不是提示：target 或 documentGeneration 一变，旧引用与这次读到的行都作废。
+ */
+export const BROWSER_BINDING_SCHEMA = freezeDeep({
+  type: 'object',
+  additionalProperties: false,
+  description: '这次调用结束时所在的页面与文档。documentGeneration 变了，旧引用与这次读到的行都不能按旧文档继续用。',
+  properties: {
+    targetId: { type: 'string', description: '页面（target）id；空串表示这次调用没有绑定到任何页面。' },
+    cdpSessionId: { type: 'string', description: '这次调用用的 CDP 会话 id（`Target.attachToTarget` 返回的那个）。' },
+    mappedTargetId: { type: 'string', description: '该 CDP 会话当前映射到的 target id；会话被重映射后它与 binding.targetId 不同。' },
+    documentGeneration: { oneOf: [{ type: 'string' }, { type: 'null' }], description: '文档代次（loaderId）：页面导航一次就换一个。null 表示这一刻还读不到 loaderId（页面还没开始加载）。' },
+  },
+});
+
+/**
+ * 严格后台的 `strict` 回执（方案第二阶段 §3.2）。
+ *
+ * 两个产出点的形状不同，这里**都**声明：
+ *   * `browser_state` 的读绑定标签是**扁平**的——`mode / generation / sessionId / targetId / endpoint /
+ *     kind / documentGeneration`；
+ *   * `browser_actions` 是**嵌套**的——`mode / generation / allowActivateTarget / binding`。
+ *
+ * 回执对象是 `additionalProperties:false` 的严格形状：多一个没声明的字段，宿主会把整份回执拒掉
+ * （"not a declared property"），所以两张形状合在这一个对象里，而不是挑一边。
+ */
+export const BROWSER_STRICT_RECEIPT_SCHEMA = freezeDeep({
+  type: 'object',
+  additionalProperties: false,
+  description: '这次调用在哪种严格承诺下执行：模式/代次、是否允许把页面带到前台、结束时绑在哪个 target/document。只在 strict 生效时出现。',
+  properties: {
+    mode: { type: 'string', description: "执行模式；严格后台目前只有 'web-background'。" },
+    generation: { type: 'integer', description: '端点、引用与批准所属的代次；代次变了整次调用被拒。' },
+    allowActivateTarget: { type: 'boolean', description: '严格后台恒 false：没发 `Target.activateTarget`，页面没被带到前台。' },
+    binding: BROWSER_BINDING_SCHEMA,
+    // —— browser_state 的扁平读标签（state.mjs 的 before()/after()）——
+    sessionId: { type: 'string', description: '这次读属于哪个会话。' },
+    targetId: { type: 'string', description: '这次读的 target id。' },
+    endpoint: { type: 'string', description: '这次读连的端点；严格后台只认本会话自己的，不回退全局。' },
+    kind: { type: 'string', description: "读的种类（'state'、'text' …）。" },
+    documentGeneration: { oneOf: [{ type: 'string' }, { type: 'null' }], description: '读到的文档代次；null 是没给期望代次，不是"代次没变"。' },
+    instanceId: { type: 'string', description: '无头实例 id：关闭与回收按它认领，不按进程名。' },
+  },
+});
+
+/**
+ * 浏览器工具的**严格回执增量**：四个可选字段，全部只在 strict 路径出现，所以一个都不是 required。
+ *
+ * 为什么必须写进 `properties`：回执是 `additionalProperties:false` 的严格对象，模型能看到的字段就是这
+ * 里声明的那些；少声明一个，宿主会在校验阶段把整份回执拒掉——工具"执行成功"却被判"返回非法输出"。
+ */
+export const BROWSER_STRICT_RECEIPT_PROPERTIES = freezeDeep({
+  strict: BROWSER_STRICT_RECEIPT_SCHEMA,
+  binding: BROWSER_BINDING_SCHEMA,
+  code: { type: 'string', description: '具名错误码（如 BROWSER_STRICT_INSTANCE_MISMATCH）；配合 `refused:true` 读。' },
+  refused: { type: 'boolean', description: 'true 表示被严格检查拒绝且**没有**发出任何页面命令（不建 CDP 会话、不 attach）。' },
+});
+
+/** `computer_browser` 回执上的两个可选字段：这次 launch 实际用了哪种启动方式与 profile 类别。 */
+export const BROWSER_LAUNCH_RECEIPT_PROPERTIES = freezeDeep({
+  mode: { type: 'string', enum: BROWSER_LAUNCH_MODES, description: '这次 launch 实际用的启动方式（省略参数时是 managed）。' },
+  profile_mode: { type: 'string', enum: BROWSER_PROFILE_MODES, description: '这次 launch 实际用的 profile 类别（省略参数时沿用现有 profile 配置）。' },
+});
+
+/**
+ * 给一份浏览器回执 schema 补上严格回执的四个可选字段。
+ *
+ * `browser_state` 的 schema 就在本文件里，已经直接声明了；`browser_actions`（internal/browser-tools.mjs）
+ * 与 `computer_browser`（index.js）的 schema 写在各自主文件里，由那两位 owner 套这个函数——加的是
+ * **同一份**字段定义，不是抄一份再各自漂移。
+ *
+ * @param schema - 一份 `additionalProperties:false` 的回执对象 schema。
+ * @param extra - 额外要声明的可选字段（例如 `computer_browser` 的 mode/profile_mode）。
+ * @returns 新对象；原 schema 不动（就地改共享 schema 会让别的工具跟着变）。
+ */
+export function withBrowserStrictReceipt(schema, extra = {}) {
+  if (schema === null || typeof schema !== 'object' || schema.type !== 'object') return schema;
+  return {
+    ...schema,
+    properties: { ...(schema.properties ?? {}), ...BROWSER_STRICT_RECEIPT_PROPERTIES, ...extra },
+  };
+}
+
+/**
+ * 从一份浏览器回执里读出"绑在哪个 target / 哪一代文档"，两种形状都认。
+ *
+ * 读的地方有三种：`strict.binding`（actions）、扁平的 `strict`（state）、顶层 `binding`（归一化后）。
+ * 谁写在哪儿不该由调用方猜，所以只在这里判一次。
+ * @returns `{ targetId, cdpSessionId, mappedTargetId, documentGeneration }`，缺的都是空串。
+ */
+export function browserBindingOf(value) {
+  const strict = value?.strict !== null && typeof value?.strict === 'object' ? value.strict : {};
+  const binding = strict.binding !== null && typeof strict.binding === 'object'
+    ? strict.binding
+    : (value?.binding !== null && typeof value?.binding === 'object' ? value.binding : {});
+  const read = (key, fallback = '') => String(binding[key] ?? strict[key] ?? fallback);
+  return {
+    targetId: read('targetId', value?.tab?.id ?? ''),
+    cdpSessionId: read('cdpSessionId'),
+    mappedTargetId: read('mappedTargetId'),
+    documentGeneration: read('documentGeneration', value?.documentGeneration ?? ''),
+  };
+}
+
+/**
+ * 严格回执要说的两件事：**没有把页面带到前台**、**这次绑在哪个 target 与哪一代文档**。
+ *
+ * 只返回行，不拼整份回执：三个工具各有自己的既有文案，这一段是追加的，不替它们说话。
+ * @param value - 一份浏览器回执。
+ * @returns 中文说明行（没有 `strict` 时是空数组）。
+ */
+export function browserStrictLines(value) {
+  const strict = value?.strict;
+  if (strict === null || typeof strict !== 'object') return [];
+  const mode = String(strict.mode ?? '');
+  const generation = Number(strict.generation);
+  const where = `严格后台${mode === '' ? '' : `（${mode}${Number.isFinite(generation) ? `，代次 ${generation}` : ''}）`}`;
+  const lines = [`${where}：本次没有把页面带到前台 —— 没有发送 \`Target.activateTarget\`，也没有激活任何标签页。`];
+  const binding = browserBindingOf(value);
+  const target = binding.targetId === '' ? 'target 未给出' : `target ${binding.targetId}`;
+  const cdp = binding.cdpSessionId === '' ? '' : `，CDP 会话 ${binding.cdpSessionId}`;
+  const doc = binding.documentGeneration === ''
+    ? '文档代次未知（页面还没有可读的 loaderId —— 别把这次的结果当成"就是在你以为了的那个文档上"）'
+    : `文档代次 ${binding.documentGeneration}`;
+  lines.push(`绑定：${target}${cdp}，${doc}。引用只在这一份绑定里有效：页面一导航或出现新 target，先重读页面再动手。`);
+  if (strict.allowActivateTarget === true) {
+    lines.push('注意：这份回执写着 allowActivateTarget:true，与严格后台"不把页面带到前台"的承诺自相矛盾 —— 不要把这次当成已验证的严格执行。');
+  }
+  return lines;
+}
+
+/**
+ * 被拒时要说的两件事：**哪一步被拒**、**下一步怎么做**。
+ *
+ * "失败"是一个没人能据以行动的答案：调用方要知道是第几步、之前那几步是不是真的发生了、以及现在是重读
+ * 页面还是可以接着重试。这些都能从回执本身读出来，所以在这里读，而不是让模型猜。
+ * @param value - 一份浏览器回执（`refused:true` 或带 `code` 时才有行）。
+ * @returns 中文说明行（没有拒绝时是空数组）。
+ */
+export function browserRefusalLines(value) {
+  const refused = value?.refused === true;
+  const code = String(value?.code ?? '');
+  if (!refused && code === '') return [];
+  const failedAt = Number(value?.failedAt);
+  const nextStep = Number(value?.nextStep);
+  const performed = Array.isArray(value?.performed) ? value.performed.length : 0;
+  const lines = [];
+  const where = Number.isInteger(failedAt) && failedAt >= 0 ? `第 ${failedAt} 步` : '整批在第一步之前';
+  const sent = value?.actionSent === true;
+  lines.push(`被拒：${where}${code === '' ? '' : `（${code}）`}没有执行 —— ${sent
+    ? '但之前已经有命令到达页面，那部分结果未知：不要凭这份回执重放'
+    : '页面没有被改动（actionSent=false，命令没有发出去）'}。`);
+  if (performed > 0) lines.push(`在它之前真的执行过 ${performed} 步："被拒"说的是被拒的那一步，不是整批都没发生。`);
+  const binding = browserBindingOf(value);
+  const reread = binding.targetId === '' ? '先用 browser_state 重读这个标签页' : `先用 browser_state 重读 target ${binding.targetId}`;
+  const doc = binding.documentGeneration === '' ? '' : `（被拒时代次是文档 ${binding.documentGeneration}）`;
+  const resume = Number.isInteger(nextStep) && nextStep >= 0 ? `，再从第 ${nextStep} 步继续` : '';
+  lines.push(`下一步：${reread}${doc}，确认授权代次与绑定都还是这次的${resume}；代次或文档变了就按新页面重看，不要接着重试。`);
+  if (typeof value?.error === 'string' && value.error !== '') lines.push(`拒绝原文：${value.error.slice(0, 300)}`);
+  return lines;
+}
+
+/** 严格回执与拒绝回执的全部追加文案（按这个顺序）。 */
+export function browserReceiptLines(value) {
+  return [...browserStrictLines(value), ...browserRefusalLines(value)];
+}
+
+/** 三个浏览器工具：它们的回执都要带上严格字段（方案第二阶段 §3.2）。 */
+export const BROWSER_RECEIPT_TOOLS = Object.freeze(['browser_state', 'browser_actions', 'computer_browser']);
+
+/** 已经包过回执渲染的 render 函数：套两次不会把同一段文案说两遍。 */
+const WRAPPED_BROWSER_RENDERS = new WeakSet();
+
+/**
+ * `computer_browser` 的参数里补上两个**可选**启动字段；已有同名字段时以调用方（`index.js`）的为准，
+ * 不覆盖——那边可能自己写了一份更长的说明。
+ */
+function withLaunchParameters(parameters) {
+  const base = parameters !== null && typeof parameters === 'object' ? parameters : {};
+  const missing = {};
+  for (const [key, field] of Object.entries(COMPUTER_BROWSER_LAUNCH_PARAMETERS)) {
+    if (base[key] === undefined) missing[key] = field;
+  }
+  return Object.keys(missing).length === 0 ? base : { ...base, ...missing };
+}
+
+/** 把追加文案接到渲染结果的最后一个 text 块上；没有 text 块时单独起一块。 */
+function appendReceiptLines(blocks, value) {
+  const lines = browserReceiptLines(value);
+  const list = Array.isArray(blocks) ? [...blocks] : [];
+  if (lines.length === 0) return list;
+  const text = lines.join('\n');
+  const last = list.length > 0 ? list[list.length - 1] : null;
+  if (last !== null && last.type === 'text' && typeof last.text === 'string') {
+    list[list.length - 1] = { ...last, text: `${last.text}\n${text}` };
+    return list;
+  }
+  list.push({ type: 'text', text });
+  return list;
+}
+
+/**
+ * 把一个浏览器工具定义补成"带严格回执"的样子：参数、回执 schema、渲染一次做完。
+ *
+ * 为什么留这个函数而不是让每个文件各抄一段：`browser_actions` 的 schema 在 `internal/browser-tools.mjs`，
+ * `computer_browser` 的在 `index.js`，而字段定义只有这一份。入口在 `defineGatedTracedTool` 里加一行
+ *
+ *     definition = applyBrowserReceiptContract(definition);
+ *
+ * 就同时覆盖三个工具；名字不是这三个之一时原样返回，默认路径一字不改。套两次也不会重复。
+ *
+ * **`output` 对象的引用保持不变**：宿主侧的既有契约（`schema-coverage-test.mjs`）要求注册出去的
+ * `definition.output` 与定义时是同一个对象，任何"装配期加字段"都不该把它换成新对象——所以这里就地
+ * 升级 `output.schema` / `output.render`，而**输入的那份 schema 对象本身不被修改**（新建一份再赋回去）。
+ * 只有 `output` 本身被冻结时才退回"返回新 output"，那种情况下接线位置要放在 `defineTool` 之前。
+ *
+ * @param definition - `{ name, parameters?, output?: { schema?, render? } }`
+ * @returns 定义（不是浏览器工具、或形状不认识时原样返回同一个对象）。
+ */
+export function applyBrowserReceiptContract(definition) {
+  if (definition === null || typeof definition !== 'object') return definition;
+  const name = String(definition.name ?? '');
+  if (!BROWSER_RECEIPT_TOOLS.includes(name)) return definition;
+  const output = definition.output !== null && typeof definition.output === 'object' ? definition.output : null;
+  if (output === null) return definition;
+  const extra = name === 'computer_browser' ? BROWSER_LAUNCH_RECEIPT_PROPERTIES : {};
+  const schema = output.schema === undefined ? undefined : withBrowserStrictReceipt(output.schema, extra);
+  let render = output.render;
+  if (typeof render === 'function' && !WRAPPED_BROWSER_RENDERS.has(render)) {
+    const original = render;
+    render = (args, value) => appendReceiptLines(original(args, value), value);
+    WRAPPED_BROWSER_RENDERS.add(render);
+  }
+  // 就地升级（保留 output 的对象身份）；冻结的 output 只能换一份，调用方那时得在 defineTool 之前接线。
+  const upgraded = Object.isFrozen(output) ? { ...output, schema, render } : Object.assign(output, { schema, render });
+  return {
+    ...definition,
+    parameters: name === 'computer_browser' ? withLaunchParameters(definition.parameters) : definition.parameters,
+    output: upgraded,
+  };
+}
+
 export const BROWSER_STATE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    omittedFrames: { type: 'array', items: { type: 'string' } },
     path: { type: 'string', required: true, description: "Which channel produced this: always 'cdp' (the browser's own protocol), never a screenshot of it." },
-    view: { type: 'string', required: true, enum: ['tabs', 'ax', 'text', 'dom'] },
+    view: { type: 'string', required: true, enum: ['tabs', 'ax', 'text', 'dom', 'screenshot'] },
     browser: {
       type: 'object',
       additionalProperties: false,
@@ -484,6 +887,82 @@ export const BROWSER_STATE_SCHEMA = {
       type: 'array',
       items: { type: 'object', additionalProperties: true },
       description: 'The tabs that were listed. Returned instead of guessing a target when several are open and none was named.',
+    },
+    // 方案 P1-9：列表类回复的采集上限与续读。`collected` 是枚举到的总数，`tabs.length` 是这一页的条数。
+    collected: { type: 'integer', description: '这条回复枚举到多少条记录（截断前）。与 `tabs.length` 不同时说明发生过采集层截断或分页。' },
+    collectionTruncated: { type: 'boolean', description: '为 true 表示采集上限截掉了后面的标签页；`note` 给出继续读取的办法。' },
+    snapshot: { type: 'string' },
+    cursor: { type: 'integer' },
+    total: { type: 'integer' },
+    hasMore: { type: 'boolean' },
+    expiresAt: { type: 'integer' },
+    budget: { type: 'object', additionalProperties: true },
+    // 方案 P2-2：事件游标。`eventsCursor` 总是给出（下一次从这里接着读），`events` 只在点名要看时返回。
+    events: {
+      type: 'array',
+      description: 'With `events_since`: the browser events recorded after that cursor — navigation, dialogs, console output, exceptions. Each carries `seq`, `method` and a bounded `params`.',
+      items: { type: 'object', additionalProperties: true },
+    },
+    eventsCursor: { type: 'integer', description: 'The sequence number of the last event reported (or the latest recorded when `events_since` was not given). Pass it as the next `events_since`.' },
+    eventsGeneration: { type: 'integer', description: 'Owner-scoped event generation. Pass it as events_generation with the next cursor.' },
+    eventsTruncated: { type: 'boolean', description: 'True when the event ring dropped older events; "no events" and "events were lost" are different answers and this is how they are told apart.' },
+    eventsNote: { type: 'string', description: 'With a stale cursor: the cursor came from an earlier connection generation, so events before the reconnect are not reported.' },
+    // 方案 P2-1：页面自己的像素与 CSS 坐标空间；以及 AX 增量读的结果。
+    screenshot: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'With representation screenshot/both: the page rendered by the browser itself.',
+      properties: {
+        mediaType: { type: 'string', required: true },
+        bytes: { type: 'integer', required: true },
+        path: { type: 'string', required: true },
+        width: { type: 'integer', required: true },
+        height: { type: 'integer', required: true },
+        contentWidth: { type: 'integer' },
+        contentHeight: { type: 'integer' },
+        deviceScaleFactor: { type: 'number' },
+        coordinateSpace: { type: 'string', required: true, enum: ['css'] },
+        documentGeneration: { type: 'string' },
+      },
+    },
+    image: IMAGE_VALUE_SCHEMA,
+    unchanged: { type: 'boolean', description: 'With `diff`: true when nothing changed since the previous read of the same query, so `nodes` is empty on purpose.' },
+    delta: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'With `diff`: what changed relative to the previous read.',
+      properties: {
+        base: { type: 'boolean', required: true, description: 'False on the first diff read: it establishes the baseline and returns everything.' },
+        added: { type: 'integer', required: true },
+        changed: { type: 'integer', required: true },
+        removed: { type: 'integer', required: true },
+        same: { type: 'integer', required: true },
+        removedOmitted: { type: 'boolean', description: 'True when the node budget truncated this read, so "not seen" is not reported as "removed".' },
+        removedRefs: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'The references that no longer resolve, with the role and name they had.' },
+      },
+    },
+    // 方案 v2.1 §5.1：局部读取（`root_ref`）的回执字段。它们只在给了 `root_ref` 时出现，
+    // 但顶层 `additionalProperties: false` 要求这里先声明——否则一次局部读会被自己的输出 schema 拒掉。
+    scope: {
+      type: 'object',
+      additionalProperties: false,
+      description: '`root_ref` 生效时出现：这次读的起点（`root_ref` 是调用方给的那个引用，`backendNodeId` 是它解析到的节点）。',
+      properties: {
+        root_ref: { type: 'string', required: true },
+        backendNodeId: { type: 'integer', required: true },
+      },
+    },
+    observeAgain: { type: 'boolean', description: '`root_ref` 的根已经不在了：先重新观察整页，不要拿旧引用继续读。' },
+    root: {
+      type: 'object',
+      additionalProperties: false,
+      description: '`root_ref` 解析与失效的结论。`status: gone` 表示这个元素已从页面消失（不是通道断了）。',
+      properties: {
+        ref: { type: 'string', required: true },
+        backendNodeId: { type: 'integer', required: true },
+        status: { type: 'string', required: true, enum: ['ok', 'gone'] },
+        reason: { type: 'string' },
+      },
     },
     nodes: {
       type: 'array',
@@ -519,8 +998,11 @@ export const BROWSER_STATE_SCHEMA = {
         timeout_ms: { type: 'integer' },
       },
     },
-    status: { type: 'string', description: "Present when nothing was read: 'unavailable', 'not_local', 'bad_endpoint', 'no_target' or 'capability_unavailable'." },
+    status: { type: 'string', description: "Present when nothing was read: 'dialog_open', 'unavailable', 'not_local', 'bad_endpoint', 'no_target' or 'capability_unavailable'." },
     note: { type: 'string' },
+    // 严格后台的回执字段（方案第二阶段 §3.2）：只在 strict 路径出现，所以一个都不是 required；
+    // 但顶层 `additionalProperties:false` 要求这里先声明——否则一次严格读会被自己的输出 schema 拒掉。
+    ...BROWSER_STRICT_RECEIPT_PROPERTIES,
   },
 };
 
@@ -539,37 +1021,37 @@ export const WAIT_CONDITION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   description:
-    "What to wait for. `kind` names the predicate explicitly ('window', 'control', 'value', 'text', 'file', 'region', 'every', 'any'); without it the fields present decide: `hwnd`/`title`/`process` mean a window, `name`/`automation_id`/`control_type` mean a control, `expected` means a control's value, `path` means a file, `rect` means a region of the screen. 'every' takes a list in `every` and holds when all of its conditions do; 'any' takes one in `any` and holds when at least one does. A duration is not a condition — use the `wait` step for that.",
+    "What to wait for. `kind` names the predicate; without it the fields decide: `hwnd`/`title`/`process` = window, `name`/`automation_id`/`control_type` = control, `expected` = value, `path` = file, `rect` = screen region. 'every' holds when all of `every` do, 'any' when one of `any` does. A duration is not a condition — use a `wait` step.",
   properties: {
     kind: { type: 'string', enum: ['window', 'control', 'value', 'text', 'file', 'region', 'every', 'any'], description: 'Which predicate this is. Usually omittable: the fields present say it.' },
     is: {
       type: 'string',
       enum: ['present', 'absent', 'not'],
-      description: "Invert or qualify the predicate: 'absent' on a window or a control waits for it to be *gone* (a dialog that closed, a spinner that stopped), and 'not' on a value waits for the control to stop holding `expected`.",
+      description: "'absent' on a window or control waits for it to be gone (a dialog that closed); 'not' on a value waits for the control to stop holding `expected`.",
     },
-    hwnd: { type: 'integer', description: 'The window the condition is about. Omit to use the focused window when a check runs — for a window condition, name `title`/`process` instead, since a handle you do not have yet cannot be given.' },
+    hwnd: { type: 'integer', description: 'The window this condition is about; omit for the focused one. For a window condition prefer `title`/`process` — you cannot name a handle you do not have yet.' },
     title: { type: 'string', description: 'Window condition: case-insensitive substring of a visible window title.' },
-    title_exact: { type: 'string', description: 'Window condition: the whole title must equal this (case-insensitive). Written together with `process`, both must hold — every condition you give is applied.' },
+    title_exact: { type: 'string', description: 'Window condition: whole title equals this (case-insensitive). Given with `process`, both must hold.' },
     process: { type: 'string', description: 'Window condition: case-insensitive substring of the owning process name, e.g. "chrome".' },
-    process_exact: { type: 'string', description: 'Window condition: the process name must equal this (case-insensitive; a trailing .exe is allowed). Use this one when "notepad" must not also match "notepad++".' },
+    process_exact: { type: 'string', description: 'Window condition: process name equals this (case-insensitive, trailing .exe allowed). Use it when "notepad" must not match "notepad++".' },
     pid: { type: 'integer', description: 'Window condition: the owning process id must equal this.' },
     name: { type: 'string', description: 'Control or value condition: case-insensitive substring of the accessible name.' },
     automation_id: { type: 'string', description: 'Control or value condition: exact AutomationId, from computer_ui.' },
     control_type: { type: 'string', description: "Control or value condition: control type, e.g. 'Button' or 'Edit'." },
     class_name: { type: 'string', description: 'Control condition: exact window class.' },
-    enabled: { type: 'boolean', description: 'Control condition: also require the control to be enabled — the difference between "the button is there" and "the button works now".' },
+    enabled: { type: 'boolean', description: 'Control condition: also require it to be enabled — "the button is there" vs "it works now".' },
     visible: { type: 'boolean', description: 'Control condition: also require the control to be on screen rather than scrolled out of view.' },
     expected: { type: 'string', description: 'Value condition: the text the control must hold.' },
     match: { type: 'string', enum: ['contains', 'exact', 'equals', 'matches', 'empty'], description: 'Value condition: how to compare (default contains, case-insensitive). `matches` is a regular expression.' },
     contains: { type: 'string', description: 'Text condition: the text that must now appear in the window\'s controls — for a result, a status line, an error.' },
-    path: { type: 'string', description: "File condition: the local path the artefact is expected at — a download, an export, a log. This is a completion signal that needs nothing from the application: the file is written and the disk knows. It is deliberately not satisfied by the name existing alone — a half-written download and a leftover from the previous run look identical from the name." },
+    path: { type: 'string', description: "File condition: the local path the artefact appears at (download, export, log). Needs nothing from the app: the disk knows. The name alone is not enough — a half-written file and a leftover look alike." },
     min_bytes: { type: 'integer', description: 'File condition: also require at least this many bytes, which is how "the file exists" becomes "the file has content".' },
     stable_for_ms: { type: 'integer', description: "File condition: require the file's last write to be at least this old, so a file still being appended to is not mistaken for a finished one." },
-    parse: { type: 'boolean', description: 'File condition: also require the file to read as what its extension claims (.zip opens, .json parses, .csv/.txt has a non-empty first line). A format it cannot verify is reported as unverified, not as a pass.' },
+    parse: { type: 'boolean', description: 'File condition: also require the file to read as its extension claims (.zip opens, .json parses, .csv/.txt has a non-empty first line). Unverifiable formats report unverified, never a pass.' },
     rect: {
       type: 'object',
       additionalProperties: false,
-      description: 'Region condition: the rectangle of the desktop to watch, in screen pixels. Its presence selects this condition — the one completion signal that needs nothing from the application, because it reads pixels. Use it for self-drawn interfaces where no accessible text exists (§6.2).',
+      description: 'Region condition: the desktop rectangle to watch, in screen pixels; giving it selects this condition. The one signal that needs nothing from the app — it reads pixels. Use it for self-drawn UI with no accessible text.',
       properties: {
         x: { type: 'integer', required: true },
         y: { type: 'integer', required: true },
@@ -577,91 +1059,96 @@ export const WAIT_CONDITION_SCHEMA = {
         height: { type: 'integer', required: true },
       },
     },
-    mode: { type: 'string', enum: ['stable', 'changed', 'matches'], description: "Region condition: `stable` (default) holds while the region keeps looking the same as on the previous sample — combine it with stable_ms to mean \"it stopped changing\"; `changed` holds once the region differs from the first sample this wait took (a list refreshed, a spinner went away); `matches` holds when the region equals `expected_digest`." },
+    mode: { type: 'string', enum: ['stable', 'changed', 'matches'], description: "Region condition: `stable` (default) holds while the region looks the same as the previous sample (pair with stable_ms for \"it stopped changing\"); `changed` once it differs from the first sample; `matches` when it equals `expected_digest`." },
     expected_digest: { type: 'string', description: 'Region condition with mode matches: the fingerprint the region must equal. The `digest` command returns values of the same kind.' },
-    max_side: { type: 'integer', description: 'Region condition: downscale to at most this many pixels on the longest side before fingerprinting (default 160). Larger is more sensitive to small changes and slower.' },
+    max_side: { type: 'integer', description: 'Region condition: downscale to this many pixels on the longest side before fingerprinting (default 160). Larger is more sensitive and slower.' },
     every: {
       type: 'array',
-      description: "For kind 'every': the list of conditions that must all hold. Each entry is another condition object. Judged three-valued: one definite false settles the group, but when no leg is definitely false and one could not be observed at all, the group is *unknown* rather than false.",
+      description: "For kind 'every': the conditions that must all hold (each another condition object). Three-valued: one definite false settles it; if none is false but one could not be observed, the group is *unknown*, not false.",
       items: { type: 'object', additionalProperties: true },
     },
     any: {
       type: 'array',
-      description: "For kind 'any': the list of conditions of which at least one must hold — 'either the export dialog or the error box appeared'. Three-valued the same way: one definite true settles it, and an unobservable leg makes the group unknown rather than false.",
+      description: "For kind 'any': at least one must hold — 'either the export dialog or the error box appeared'. Three-valued likewise: one definite true settles it; an unobservable leg makes the group unknown, not false.",
       items: { type: 'object', additionalProperties: true },
     },
-    stable_ms: { type: 'integer', description: 'Require the condition to hold this long before reporting success (maximum 30000) — a flickering condition (a progress bar that resets, a dialog that comes and goes) is not settled by one true sample.' },
+    stable_ms: { type: 'integer', description: 'Require the condition to hold this long before success (max 30000) — one true sample does not settle a flickering progress bar or a dialog that comes and goes.' },
   },
 };
 
 /** One entry of the batch tool's `steps` array. */
-export const BATCH_STEP_SCHEMA = {    type: 'object',
-  additionalProperties: false,
+export const BATCH_STEP_SCHEMA = {    type: 'object',  additionalProperties: false,
   properties: {
     action: {
       type: 'string',
       required: true,
       enum: STEP_ACTION_LIST,
-      description: "The step to perform (see enum). Groups: pointer click/move/drag/scroll; text type/key/paste; UI Automation invoke/set_value/get_value/get_text/select_text/scroll_into_view/toggle/select/expand/collapse/close/minimize/maximize/restore/legacy_action; plus locate_text/click_text/get_caret, clipboard, focus, wait, wait_for, screenshot. **Every other field of a step means the same as in the matching single-step tool**, whose full schema is in this session's tool list — it is not repeated here.",
+      description: "The step to perform (see enum). **Every other field means exactly what it means in the matching single-step tool** — that schema is in this session's tool list and is not repeated here.",
     },
-    condition: { type: 'json', description: "For 'wait_for': the condition to wait for — the same object the batch-level `wait_for.condition` documents, which is where its full schema lives. Kept free-form here so the condition reference is not serialized twice into every request. The step ends the moment the condition holds." },
-    timeout_ms: { type: 'integer', description: "For 'wait_for': how long to keep checking before giving up (default 30000, maximum 120000). A wait that times out is reported, not thrown: \"it never became true inside the budget\" is an answer, and the step log says how long it looked and what it saw." },
+    condition: { type: 'json', description: "For 'wait_for': the condition to wait for — the same object `wait_for.condition` documents, where its full schema lives. Free-form here so it is not serialized twice into every request." },
+    timeout_ms: { type: 'integer', description: "For 'wait_for': how long to keep checking (default 30000, max 120000). A timeout is reported, not thrown; the step log says how long it looked and what it saw." },
     on_timeout: {
       type: 'string',
       enum: ['stop', 'continue'],
-      description: "For 'wait_for': what happens when the condition did not hold. 'stop' (the default) ends the batch at that step, because the steps after it were the ones that needed the condition; 'continue' is the explicit request for the other behaviour. Either way the reply names the step it stopped at (`nextStep`).",
+      description: "'wait_for'：条件没成立时怎么办。'stop'（默认）在该步结束整个批次；'continue' 是显式要求另一种行为。两种情况下回复都会点名停在第几步（`nextStep`）。",
     },
-    poll_ms: { type: 'integer', description: "For 'wait_for': how often to check (default 120, range 20 to 2000). Lower reacts sooner and costs more; the first check happens immediately, so a condition that is already true never waits." },
-    x: { type: 'integer', description: 'Absolute x, for click/move/scroll (scroll moves the pointer there first). With `from_frame`, x is a pixel in that image instead.' },
-    y: { type: 'integer', description: 'Absolute y, for click/move/scroll. With `from_frame`, y is a pixel in that image instead.' },
-    dx: { type: 'integer', description: 'move: move the pointer by this many pixels instead of to an absolute point — the form that works where the pointer is locked or recentred (a canvas, a 3-D viewport). Excludes x/y and `from_frame`.' },
-    dy: { type: 'integer', description: 'move: the y part of a relative move.' },
-    path: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'drag: the waypoints to drag through (`{x,y}` each), instead of from_x/from_y/to_x/to_y. Two to 64 points; the gesture is sampled smoothly along them.' },
-    duration_ms: { type: 'integer', description: 'drag with a path: how long the whole gesture takes, 100–5000 (default 400).' },
-    from_x: { type: 'integer', description: 'drag: absolute start x (or an image pixel when `from_frame` is set).' },
-    from_y: { type: 'integer', description: 'drag: absolute start y (or an image pixel when `from_frame` is set).' },
-    to_x: { type: 'integer', description: 'drag: absolute end x (or an image pixel when `from_frame` is set).' },
-    to_y: { type: 'integer', description: 'drag: absolute end y (or an image pixel when `from_frame` is set).' },
+    poll_ms: { type: 'integer', description: "For 'wait_for': how often to check (default 120, 20–2000). Lower reacts sooner and costs more; the first check is immediate, so an already-true condition never waits." },
+    x: { type: 'integer', description: 'click/move/scroll: absolute x (scroll moves the pointer there first); an image pixel with `from_frame`.' },
+    y: { type: 'integer', description: 'click/move/scroll: absolute y; an image pixel with `from_frame`.' },
+    dx: { type: 'integer', description: 'move: relative x — the form that works where the pointer is locked or recentred (canvas, 3-D viewport). Excludes x/y and `from_frame`.' },
+    dy: { type: 'integer', description: 'move: relative y.' },
+    duration_ms: { type: 'integer', description: 'drag with a path: whole-gesture duration, 100–5000 (default 400).' },
+    from_x: { type: 'integer', description: 'drag: start x (image pixel with `from_frame`).' },
+    from_y: { type: 'integer', description: 'drag: start y (image pixel with `from_frame`).' },
+    to_x: { type: 'integer', description: 'drag: end x (image pixel with `from_frame`).' },
+    to_y: { type: 'integer', description: 'drag: end y (image pixel with `from_frame`).' },
     button: { type: 'string', enum: ['left', 'right', 'middle'], description: "click: button, default 'left'." },
     clicks: { type: 'integer', description: 'click: 1 (default), 2, or 3.' },
-    modifiers: { type: 'string', description: "click/drag: a '+' separated chord held for the duration of the action, e.g. 'shift' to extend a selection or 'ctrl' to add to one." },
-    prefer_a11y: { type: 'boolean', description: 'click: try the accessibility press first when a pressable control is under the point (default true). A chorded or multi-click is always a real click.' },
-    allow_activate: { type: 'boolean', description: "click/drag/scroll/move from a frame: when the landing guard finds another process under the point, bring the target window forward once and look again before refusing (default false). One attempt only — SetForegroundWindow obeys the system's own rules, so a retry loop would hide the problem. The receipt says whether it was needed (`frame.recovered`)." },
-    verify_content: { type: 'boolean', description: "click/drag/scroll/move from a frame: set false to skip the content check against an old frame. An animated surface (spinner, blinking status, clock) always reads as changed, so turn it off there rather than working around a refusal. Default true." },
+    modifiers: { type: 'string', description: "click/drag: '+' separated chord held for the action, e.g. 'shift' to extend a selection." },
+    prefer_a11y: { type: 'boolean', description: 'click: try the accessibility press first (default true). A chorded or multi-click is always a real click.' },
+    allow_activate: { type: 'boolean', description: "from a frame: when another process is under the point, bring the target forward once and look again (default false). One attempt only; `frame.recovered` says whether it was needed." },
+    verify_content: { type: 'boolean', description: "from a frame: false skips the content check against an old frame — an animated surface always reads as changed. Default true." },
     allow_windows: {
       type: 'array',
       items: { type: 'integer' },
-      description: `click/drag/scroll/move from a frame: window handles this step may land on besides the frame's own window (a dialog or a second window of the same app that is the expected transition). Without it a point covered by any other window — *including another window of the same process* — is refused as \`[TARGET_OCCLUDED]\`. The receipt names the rule that allowed the point (\`frame.guard\`).`,
+      description: `从帧出发：这一步允许落在哪些句柄上（预期的对话框，或同一应用的第二个窗口）。没给时，被任何其它窗口盖住的落点都以 \`[TARGET_OCCLUDED]\` 拒绝。`,
     },
-    from_frame: { type: 'string', description: 'click/drag/scroll/move: a frame id from computer_screenshot — see computer_click.from_frame. The frame is re-checked (and re-projected if its window moved) before anything is dispatched.' },
-    ref: { type: 'string', description: 'UI Automation step: the [s#.#] marker computer_ui printed next to a node, pinning that exact element. The step then takes the same ref-aware path computer_ui_action does, including the [STALE_REF] refusal for a ref from another read or another worker generation.' },
-    into_hwnd: { type: 'integer', description: 'type/key/paste: only send if this window would receive the input — see computer_type.into_hwnd.' },
+    from_frame: { type: 'string', description: 'click/drag/scroll/move: a frame id from computer_screenshot; re-checked (and re-projected if its window moved) before dispatch.' },
+    ref: { type: 'string', description: 'UI Automation step: the [s#.#] marker computer_ui printed, pinning that element. Same ref-aware path as computer_ui_action, including [STALE_REF].' },
+    into_hwnd: { type: 'integer', description: 'type/key/paste: only send if this window would receive it.' },
     direction: { type: 'string', enum: ['up', 'down', 'left', 'right'], description: 'scroll: wheel direction.' },
-    text: { type: 'string', description: "type/paste: the text to enter (Unicode, so Chinese works). select_text/click_text/locate_text: the text to locate inside the element." },
+    text: { type: 'string', description: "type/paste: the text to enter (Unicode). select_text/click_text/locate_text: the text to locate." },
     keys: { type: 'string', description: "key: a chord such as 'enter' or 'ctrl+shift+t'." },
     repeat: { type: 'integer', description: 'key: how many times to press the chord.' },
     hold_seconds: { type: 'number', description: 'key: hold the chord down for this long instead of tapping it.' },
-    delay_ms: { type: 'integer', description: 'type: delay between characters, for apps that drop fast input.' },
-    restore: { type: 'boolean', description: "paste: put the user's own clipboard back afterwards (default true)." },
-    require_restore: { type: 'boolean', description: 'paste: refuse before writing when the clipboard cannot be saved and put back (see computer_paste).' },
-    verify: { type: 'object', additionalProperties: true, description: 'paste: a control to read back after the paste (ref or selector, as in computer_paste).' },
+    delay_ms: { type: 'integer', description: 'type: delay between characters (apps that drop fast input).' },
+    restore: { type: 'boolean', description: "paste: put the user's clipboard back afterwards (default true)." },
+    require_restore: { type: 'boolean', description: 'paste: refuse before writing when the clipboard cannot be restored.' },
+    verify: { type: 'object', additionalProperties: true, description: 'paste: a control to read back after the paste.' },
     seconds: { type: 'number', description: 'wait: how long to sleep (maximum 30).' },
     scale: { type: 'number', description: 'screenshot: downscale this one capture (default: the call-level `scale`).' },
-    surface: { type: 'string', enum: ['window', 'client'], description: "screenshot with `window`: 'window' (the default) delivers the whole window, 'client' the client area only — the title bar, borders and resize grips are cropped away. Overrides the call-level `surface`." },
-    path: { type: 'string', description: 'screenshot: write this one capture here instead of the call-level `save_path`.' },
-    settle_ms: { type: 'integer', description: 'screenshot: this step\'s own settle floor, instead of the call-level `settle_ms` (default 300, maximum 5000).' },
-    stability_ms: { type: 'number', description: 'screenshot: this step\'s own stability budget instead of the call-level `stability_ms`, so one slow step does not make the whole batch pay for the wait.' },
-    stable: { type: 'boolean', description: 'screenshot: this step\'s own on/off for the stability wait, instead of the call-level `stable`.' },
-    hwnd: { type: 'integer', description: 'focus/UI Automation steps: the window handle to act in. From computer_windows.' },
+    region: { type: 'object', additionalProperties: false, properties: {
+      x: { type: 'integer', required: true }, y: { type: 'integer', required: true },
+      width: { type: 'integer', required: true }, height: { type: 'integer', required: true },
+    }, description: 'screenshot: capture this rectangle, overriding the batch region.' },
+    region_space: { type: 'string', enum: ['screen', 'window'], description: 'screenshot: coordinate space for region.' },
+    format: { type: 'string', enum: ['png', 'jpeg'], description: 'screenshot: image format for this step.' },
+    quality: { type: 'integer', description: 'screenshot: JPEG quality (1–100).' },
+    surface: { type: 'string', enum: ['window', 'client'], description: "screenshot with `window`: 'window' (default) or 'client' (title bar, borders and grips cropped). Overrides the call-level `surface`." },
+    path: { type: 'json', description: 'screenshot: output path string; drag: array of 2–64 {x,y} waypoints.' },
+    settle_ms: { type: 'integer', description: 'screenshot: this step\'s settle floor (default 300, max 5000).' },
+    stability_ms: { type: 'number', description: 'screenshot: this step\'s stability budget, so one slow step does not make the batch pay.' },
+    stable: { type: 'boolean', description: 'screenshot: this step\'s on/off for the stability wait.' },
+    hwnd: { type: 'integer', description: 'focus/UI Automation: the window to act in, from computer_windows.' },
     automation_id: { type: 'string', description: 'UI Automation step: exact AutomationId, as reported by computer_ui.' },
     name: { type: 'string', description: 'UI Automation step: case-insensitive substring of the accessible name.' },
-    control_type: { type: 'string', description: "UI Automation step: control type to require, e.g. 'Button', 'Edit', 'Document'." },
+    control_type: { type: 'string', description: "UI Automation: control type, e.g. 'Button', 'Edit'." },
     class_name: { type: 'string', description: 'UI Automation step: exact window class, as reported by computer_ui.' },
-    element_index: { type: 'integer', description: 'UI Automation step: which match to use when several match, 0-based (default 0).' },
+    element_index: { type: 'integer', description: 'UI Automation: which match, 0-based (default 0).' },
     value: { type: 'string', description: "set_value: the text to write into the control." },
-    prefix: { type: 'string', description: 'select_text: text that must appear immediately before the match.' },
-    suffix: { type: 'string', description: 'select_text: text that must appear immediately after the match.' },
-    selection_type: { type: 'string', enum: ['text', 'cursor_before', 'cursor_after'], description: 'select_text: select the match, or collapse onto its start/end to place the caret.' },
+    prefix: { type: 'string', description: 'select_text: text immediately before the match.' },
+    suffix: { type: 'string', description: 'select_text: text immediately after the match.' },
+    selection_type: { type: 'string', enum: ['text', 'cursor_before', 'cursor_after'], description: 'select_text: select the match, or collapse onto start/end for the caret.' },
     op: { type: 'string', enum: ['get', 'set', 'clear'], description: 'clipboard: the operation. Default get.' },
   },
 };
@@ -674,6 +1161,52 @@ export const BATCH_VALUE_SCHEMA = {
     performed: { type: 'array', required: true, items: { type: 'string' } },
     count: { type: 'integer', required: true },
     failedAt: { type: 'integer', required: true },
+    // 方案 R6/R10：这一批里"读能一起跑、写要排在后面"是计划出来的，回执把决定写出来。
+    plan: {
+      type: 'object',
+      additionalProperties: true,
+      description: 'The dispatch plan for this batch: which steps could run together, and which are forced to wait.',
+      properties: {
+        code: { type: 'string', required: true, description: 'PLAN_OK / PLAN_WRITE_FORCED_SERIAL / PLAN_EMPTY' },
+        waves: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+        serialized: { type: 'array', items: { type: 'string' } },
+        reason: { type: 'string' },
+        executedAs: { type: 'string' },
+      },
+    },
+    // 方案 P1-9：过长的一行不裁短成"看着像整句"的东西，而是移到可读的 artifact，并在回执里指路。
+    detail: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Present when lines were moved out of `performed`: how many records the artifact holds and how many bytes moved.',
+      properties: {
+        records: { type: 'integer', required: true },
+        movedBytes: { type: 'integer', required: true },
+        note: { type: 'string' },
+      },
+    },
+    receipt: {
+      type: 'object',
+      additionalProperties: false,
+      description: '方案 P1-9：回执预算的结算。`inlineBytes` 是这份回执实际大小；`artifact` 指向被移出的明细（过期时间在其中）；`storeError` 表示明细没能落盘。',
+      properties: {
+        movedLines: { type: 'integer', required: true },
+        movedBytes: { type: 'integer', required: true },
+        inlineBytes: { type: 'integer', required: true },
+        storeError: { type: 'string' },
+        artifact: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true },
+            url: { type: 'string', required: true },
+            bytes: { type: 'integer', required: true },
+            expiresAt: { type: 'integer', required: true },
+            records: { type: 'integer' },
+          },
+        },
+      },
+    },
     error: { type: 'string' },
     canceled: { type: 'boolean' },
     outOfBudget: { type: 'boolean', description: 'The step named by `failedAt` was refused because this call\'s deadline was already spent — not because anything about the step was wrong. The steps before it did run.' },
@@ -780,6 +1313,9 @@ export const BATCH_VALUE_SCHEMA = {
       description: 'Whether any step in this call actually put input into the desktop. That is what tells a caller whether a failure could have changed anything — a different question from whether the call succeeded.',
     },
     wroteSteps: { type: 'array', items: { type: 'integer' }, description: 'The indexes of the steps that sent input, in order.' },
+    // 复核第 3 条：批次里哪些步骤把自己的 ref 花掉了。中止之后那些 not-run 的步骤不在里面——
+    // 它们的引用仍然可用（它们没有改过任何东西）。
+    consumedRefs: { type: 'array', items: { type: 'integer' }, description: 'The indexes of the steps whose ref was spent by this call (a ref can back one write; a step that did not run does not spend it).' },
     nextStep: { type: 'integer', description: 'Where the sequence can be picked up again after a stop (an undeclared window change, or a condition that did not hold). Absent when there is nothing to continue.' },
     transitions: {
       type: 'array',
@@ -887,6 +1423,13 @@ export function shotValue(shot, admitted) {
   const realHeight = Number(shot.encodedHeight);
   const imageWidth = Number.isFinite(realWidth) && realWidth > 0 ? realWidth : Math.max(1, Math.round(shot.width * effectiveScale));
   const imageHeight = Number.isFinite(realHeight) && realHeight > 0 ? realHeight : Math.max(1, Math.round(shot.height * effectiveScale));
+  // 方案 P0-1 / K02：几何**缺**就是缺。旧写法无条件写 `x: shot.x`，一个没有原点的捕获于是会带着
+  // `x: undefined`（序列化后消失、校验器却可能已经看到）或被人补成 0——而 0 是一个真实坐标。这里
+  // 只在真的读到数字时写，其余交给 `capture.geometryKnown` 说明。
+  const finiteOr = (name, fallback) => (Number.isFinite(Number(shot[name])) ? { [name]: Number(shot[name]) } : fallback);
+  const cursor = Number.isFinite(Number(shot.cursor?.x)) && Number.isFinite(Number(shot.cursor?.y))
+    ? { cursor: { x: Number(shot.cursor.x), y: Number(shot.cursor.y) } }
+    : {};
   const value = {
     path: shot.path,
     width: shot.width,
@@ -896,14 +1439,16 @@ export function shotValue(shot, admitted) {
     scale: effectiveScale,
     format: shot.format ?? 'png',
     bytes: Number(shot.bytes ?? 0),
-    x: shot.x,
-    y: shot.y,
+    ...finiteOr('x', {}),
+    ...finiteOr('y', {}),
     displays: formatDisplays(shot.screens),
-    cursor: { x: shot.cursor.x, y: shot.cursor.y },
+    ...cursor,
     activeWindow: shot.foreground?.title ?? '',
     ...admitted.unchanged === true ? { unchanged: true } : {},
     ...admitted,
   };
+  // How these pixels were obtained, and what is known about where they sit on the desktop.
+  if (shot.capture !== null && shot.capture !== undefined && typeof shot.capture === 'object') value.capture = { ...shot.capture };
   if (Number.isFinite(shot.settledMs) && shot.settledMs > 0) value.settledMs = Number(shot.settledMs);
   if (shot.clipped === true) value.clipped = true;
   // Set by a batch, which knows whether the frame it returned came from before or after
@@ -998,6 +1543,12 @@ export function textFieldValue(raw) {
   if (raw.truncated === true) field.truncated = true;
   if (raw.budget_exhausted === true) field.budgetExhausted = true;
   if (typeof raw.note === 'string' && raw.note !== '') field.note = raw.note;
+  // B12：来源与覆盖范围跟着字段走。缺了就**不写**——"没测过"和"整篇"不是同一件事。
+  if (typeof raw.source === 'string' && raw.source !== '') field.source = raw.source;
+  if (typeof raw.coverage === 'string' && raw.coverage !== '') field.coverage = raw.coverage;
+  if (typeof raw.sizeKnown === 'boolean') field.sizeKnown = raw.sizeKnown;
+  if (raw.scannedBytes !== undefined && raw.scannedBytes !== null && Number.isFinite(Number(raw.scannedBytes))) field.scannedBytes = Number(raw.scannedBytes);
+  if (raw.scanTruncated === true) field.scanTruncated = true;
   return field;
 }
 
@@ -1091,6 +1642,7 @@ export function stateValue(result, search, cachedShot) {
       name: String(n.name ?? ''),
       controlType: String(n.controlType ?? 'ControlType.Unknown'),
       automationId: String(n.automationId ?? ''),
+      runtimeId: String(n.runtimeId ?? ''),
       className: String(n.className ?? ''),
       enabled: n.enabled === true,
       offscreen: n.offscreen === true,
@@ -1263,4 +1815,55 @@ export function renderState(value, compact = true) {
     compact ? '(compact view: rows carry the ref, type, name and patterns. Pass compact: false for every row\'s geometry and the read\'s diagnostics.)' : '',
   ].filter((line) => line !== '');
   return `${head}\n${lines.join('\n')}\n${notes.join('\n')}${textTail}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 捕获参数：一次定义，多处引用（K48 / 方案 P2-8 的描述预算）                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 截图参数的**短说明**，供除 `computer_screenshot` 以外的工具使用。
+ *
+ * 为什么要有这张表：`region` / `surface` / `provider` 这些参数在四个工具里各出现一次，长说明也就各占一份
+ * 字节——21 个工具的描述加起来 47 KB，其中约 8 KB 是同一段话被抄了四遍。工具 schema 里保留**参数本身与它的
+ * 约束**（类型、枚举、required、additionalProperties），只把散文换成一句指路：完整语义在
+ * `computer_screenshot` 的同一参数里，也在 `computer_help` 里。读的人仍然拿得到，而每一次请求不必为四份
+ * 副本付钱。
+ */
+export const COMPACT_CAPTURE_DESCRIPTIONS = Object.freeze({
+  region: "Absolute virtual-desktop pixels; inside the window's own pixels when `window` is also given. Full semantics: computer_screenshot `region`.",
+  region_space: "'screen' (default) or 'window' — the space `region` is in. See computer_screenshot.",
+  window: 'Capture this window (it renders itself, so a covered window still reads). Ignores `display`; `region` then means inside that window.',
+  surface: "'window' (default) or 'client'. See computer_screenshot `surface`.",
+  require_window: 'With `window`: refuse instead of falling back to the screen when that window cannot render itself.',
+  clip: 'With `window` + `region`: keep the part inside the window instead of refusing when it runs past the edge.',
+  display: 'Display index (see computer_screenshot). Ignored when `window` is given.',
+  provider: "'auto' (default), 'printwindow' or 'wgc'. See computer_screenshot `provider`.",
+  detail: "Image policy: 'high' (default), 'original' or 'legacy'. See computer_screenshot.",
+  format: "'jpeg' (default) or 'png'. See computer_screenshot.",
+  scale: 'Downscale before encoding (default 1). See computer_screenshot.',
+  settle_ms: 'With a write just before this capture: the floor on how old that write must be. See computer_screenshot.',
+  stability_ms: 'How long to keep re-checking that the picture stopped changing (default 0 = off). See computer_screenshot.',
+  save_path: 'Absolute path to also write the image to. See computer_screenshot.',
+  captures: "'self' (default) or 'related' (also owned windows). See computer_screenshot.",
+  max_captures: 'With captures:related, how many frames (default 2, max 3).',
+});
+
+/**
+ * 把一张参数表里的捕获参数换成短说明（就地返回同一对象）。
+ *
+ * 只改 `description`：类型、枚举、required、additionalProperties 一个字都不动——schema 的约束必须在每一个
+ * 工具里都成立，能共享的只是散文。
+ * @param parameters - 某个工具的 parameters 对象。
+ * @returns 同一个对象（便于 `parameters: compactCapture({...})` 的写法）。
+ */
+export function compactCapture(parameters) {
+  if (parameters === null || typeof parameters !== 'object') return parameters;
+  for (const [key, text] of Object.entries(COMPACT_CAPTURE_DESCRIPTIONS)) {
+    const field = parameters[key];
+    if (field === undefined || field === null || typeof field !== 'object') continue;
+    if (field.description === text) continue;
+    parameters[key] = { ...field, description: text };
+  }
+  return parameters;
 }

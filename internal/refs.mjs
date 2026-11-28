@@ -19,12 +19,34 @@
  * 所以以 `generationOf()` 注入。
  */
 import { sessionKey as defaultSessionKey } from './sessions.mjs';
+import { createRefRegistry as createRefAuthority } from './ref-registry.mjs';
+
+/**
+ * 一次 UIA 动作会不会改变桌面。
+ *
+ * 只有会改的那一类才花掉一张引用：读一个值两次是同一件事，点一次按钮两次不是。这张表是"一次写一次票"
+ * 的边界，写在这里而不是散在调用点上，是因为它必须和 `UIA_ACTION_LIST` 一起被审。
+ */
+export const MUTATING_UIA_ACTIONS = Object.freeze([
+  'invoke', 'set_value', 'select_text', 'scroll_into_view', 'focus',
+  'toggle', 'select', 'expand', 'collapse',
+  'close', 'minimize', 'maximize', 'restore', 'legacy_action', 'click_text',
+]);
 
 /**
  * @param options.sessionKey - 会话标识归一化函数（默认用 sessions 模块里的那个）。
  * @param options.generationOf - `() => string`，当前 worker 的代次；没有 worker 时返回空串。
  */
-export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf } = {}) {
+export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf, authority = null } = {}) {
+  /**
+   * 元素引用的权威登记表（方案 P1-4 的 R1）。
+   *
+   * 之前仓库里有两张表：这里（谁被展示过哪次观察/哪一帧）和 `internal/ref-registry.mjs`（token 的归属、
+   * 代次、目标、可行动、花没花过）。后者写得很完整，却**没有被生产路径用过**——于是"这条 ref 还能不能用来写"
+   * 只能靠散落的检查回答。现在两张表合成一条链：展示时把 ref 作为 token 提交进权威表，写之前解析它，
+   * 写成功之后花掉它。快照/帧的归属仍留在这里（那是"谁看过什么"，不是 token 语义）。
+   */
+  const tokens = authority ?? createRefAuthority({});
   /** sessionKey -> `{ set, evicted }`：这个会话被展示过的观察。 */
   const seenSnapshots = new Map();
   /**
@@ -35,6 +57,16 @@ export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf
    * 变成"不再检查"的会话，所以界给得宽：读了几千棵树的是长会话，不是停止追问 ref 归属的理由。
    */
   const SEEN_SNAPSHOT_LIMIT = 4096;
+  /**
+   * sessionKey -> Map(ref -> descriptor)。方案 P1-4 的 R4：派发前复核需要知道"这个 ref 当时是哪个元素"。
+   *
+   * 只存快照行里真实存在的选择器字段（uitree 不提供 runtimeId/path），所以描述符的强度就是它真实的强度：
+   * 缺的字段不补。
+   */
+  const seenDescriptors = new Map();
+  /** 一个会话最多记多少个 ref 的描述符。 */
+  const SEEN_DESCRIPTOR_LIMIT = 4096;
+
   /** sessionKey -> `{ set, evicted }`：这个会话被展示过的帧。 */
   const seenFrames = new Map();
   /** 一个会话的所有权记录能留多少帧（理由同上）。 */
@@ -88,25 +120,139 @@ export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf
   }
 
   /**
+   * 记下"这个 ref 指的是哪个元素"，以便派发前复核。
+   *
+   * @param sessionId - 会话标识。
+   * @param window - `{ hwnd, processId }`：这次读取来自哪扇窗。
+   * @param nodes - `computer_ui` 返回的节点行（带 `ref`）。
+   */
+  function noteDescriptors(sessionId, window = null, nodes = []) {
+    const key = sessionKey(sessionId);
+    const hwnd = Number(window?.hwnd ?? 0);
+    if (!Number.isInteger(hwnd) || hwnd <= 0) return 0;
+    // 描述符属于**这一代 worker**：换了进程之后，同一条 ref 指向的是另一张登记表。
+    const generation = String(generationOf?.() ?? '');
+    let record = seenDescriptors.get(key);
+    if (record === undefined) {
+      record = new Map();
+      seenDescriptors.set(key, record);
+    }
+    let stored = 0;
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+      const ref = typeof node?.ref === 'string' ? node.ref : '';
+      if (ref === '') continue;
+      const automationId = String(node?.automationId ?? node?.automation_id ?? '');
+      const controlType = String(node?.controlType ?? node?.control_type ?? '');
+      const className = String(node?.className ?? node?.class_name ?? '');
+      const identityFallback = [];
+      // 只声明**真的能比的**替代字段：控件类型名是 provider 措辞（COM 与管理层包装对同一个元素可能给出
+      // 不同名字），把它当成身份的一部分，会把一个没变的元素判成"变了"。有 automationId 时只认它；
+      // 没有时才退到 controlType——那时它是唯一可用的线索，比出来的不一致仍然按"无法确认"处理。
+      if (automationId !== '') identityFallback.push('automationId');
+      else if (controlType !== '') identityFallback.push('controlType');
+      record.set(ref, {
+        // 这次读取是哪个 provider 给的：COM 的 UIA 与管理层包装给出的控件类型**名字**不同，
+        // 把它们当成同一套名字去比，会把一个没变的元素判成"变了"（managed 读 + COM writer 复核时必然发生）。
+        providerView: String(window?.view ?? 'uia'),
+        windowHwnd: String(hwnd),
+        processId: String(Number(window?.processId ?? 0) || ''),
+        processCreatedAt: String(window?.processCreatedAt ?? ''),
+        runtimeId: String(node.runtimeId ?? ''),
+        rect: node.width > 0 && node.height > 0 && [node.x, node.y].every(value => value != null && Number.isFinite(Number(value))) && !node.offscreen
+          ? { x: Number(node.x), y: Number(node.y), width: Number(node.width), height: Number(node.height) }
+          : null,
+        name: String(node.name ?? ''),
+        automationId,
+        controlType,
+        className,
+        path: '',
+        identityFallback,
+        generation,
+        recordedAt: Date.now(),
+      });
+      // 同一刻把 ref 作为 token 提交进权威表：归属、代次、目标、可行动、花没花过都在那一张记录里。
+      tokens.commit({
+        token: ref,
+        sessionKey: key,
+        generation,
+        target: { hwnd: String(hwnd), processId: String(Number(window?.processId ?? 0) || '') },
+        descriptor: { automationId, controlType, className, providerView: String(window?.view ?? 'uia') },
+        actionable: node?.actionable !== false && node?.withheld !== true,
+        pruned: node?.pruned === true,
+      });
+      stored += 1;
+    }
+    while (record.size > SEEN_DESCRIPTOR_LIMIT) {
+      const oldest = record.keys().next().value;
+      if (oldest === undefined) break;
+      record.delete(oldest);
+    }
+    return stored;
+  }
+
+  /**
+   * 取回某个 ref 当时记下的描述符；没有记录就返回 null（调用方据此跳过复核，而不是拿空描述符去比）。
+   */
+  function descriptorFor(sessionId, ref) {
+    if (typeof ref !== 'string' || ref === '') return null;
+    const record = seenDescriptors.get(sessionKey(sessionId));
+    if (record === undefined) return null;
+    const found = record.get(ref);
+    return found === undefined ? null : { ...found };
+  }
+
+  /**
    * 记下"这一帧被展示给了这个会话"。
    * @param sessionId - 会话标识。
    * @param frameId - 后端回复里的帧 id。
    */
-  function noteFrame(sessionId, frameId) {
+  function noteFrame(sessionId, frameId, geometry = null) {
     if (typeof frameId !== 'string' || frameId === '') return;
     const key = sessionKey(sessionId);
     let record = seenFrames.get(key);
     if (record === undefined) {
-      record = { set: new Set(), evicted: false };
+      record = { set: new Set(), evicted: false, geometry: new Map() };
       seenFrames.set(key, record);
     }
     record.set.add(frameId);
+    // 方案 P1-4.6 第 4 步：帧被展示的那一刻是唯一能记下"它拍的是哪扇窗、几何多大、什么时候"的时机。
+    // 没有这三样，派发前的复核就只能拿当前几何和当前几何比——一个永远通过的假检查。
+    if (record.geometry === undefined) record.geometry = new Map();
+    // 即使调用方没给几何，也记下**采样时刻**：这样"这条帧有多旧"总能回答，而"窗口/几何"留给
+    // 后续调用点补齐（严格模式下缺几何会被拒绝）。
+    record.geometry.set(frameId, {
+      hwnd: geometry?.hwnd ?? null,
+      bounds: geometry?.bounds ?? null,
+      capturedAt: Number.isFinite(Number(geometry?.capturedAt)) ? Number(geometry.capturedAt) : Date.now(),
+      // 方案 P1-4 的 W05：把"这帧是谁拍的、多大、什么时候过期"一并记下。缺什么就是 null，
+      // 不补默认值——host 权威层宁可拒绝一个 preview，也不接受一个猜出来的 surface。
+      provider: typeof geometry?.provider === 'string' && geometry.provider !== '' ? geometry.provider : null,
+      scale: Number.isFinite(Number(geometry?.scale)) && Number(geometry.scale) > 0 ? Number(geometry.scale) : null,
+      imageWidth: Number.isFinite(Number(geometry?.imageWidth)) && Number(geometry.imageWidth) > 0 ? Number(geometry.imageWidth) : null,
+      imageHeight: Number.isFinite(Number(geometry?.imageHeight)) && Number(geometry.imageHeight) > 0 ? Number(geometry.imageHeight) : null,
+      attachedWidth: Number.isFinite(Number(geometry?.attachedWidth)) && Number(geometry.attachedWidth) > 0 ? Number(geometry.attachedWidth) : null,
+      attachedHeight: Number.isFinite(Number(geometry?.attachedHeight)) && Number(geometry.attachedHeight) > 0 ? Number(geometry.attachedHeight) : null,
+      expiresAt: Number.isFinite(Number(geometry?.expiresAt)) ? Number(geometry.expiresAt) : null,
+    });
     while (record.set.size > SEEN_FRAME_LIMIT) {
       const oldest = record.set.values().next().value;
       if (oldest === undefined) break;
       record.set.delete(oldest);
+      record.geometry?.delete(oldest);
       record.evicted = true;
     }
+  }
+
+  /**
+   * 取回某一帧被展示时记下的几何；没有记录就返回 null（调用方据此要求重新观察，而不是猜）。
+   * @param sessionId - 会话标识。
+   * @param frameId - 帧 id。
+   */
+  function getFrame(sessionId, frameId) {
+    if (typeof frameId !== 'string' || frameId === '') return null;
+    const record = seenFrames.get(sessionKey(sessionId));
+    const geometry = record?.geometry?.get(frameId);
+    return geometry === undefined ? null : { ...geometry };
   }
 
   /**
@@ -117,7 +263,7 @@ export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf
   function assertFrameOwnership(sessionId, frameId) {
     if (typeof frameId !== 'string' || frameId === '') return;
     const record = seenFrames.get(sessionKey(sessionId));
-    if (record === undefined || record.set.size === 0) return;
+    if (record === undefined || record.set.size === 0) throw new Error(`[EXPIRED_FRAME] this conversation has no recorded frame; observe before acting (action_sent=false)`);
     if (record.set.has(frameId)) return;
     if (record.evicted) {
       // 记录被裁剪：诚实的答复是"无法确认这一帧是你的"，而它的答案是重新截图（§6），不是放行。
@@ -126,5 +272,45 @@ export function createRefRegistry({ sessionKey = defaultSessionKey, generationOf
     throw new Error(`[EXPIRED_FRAME] frame '${frameId}' was not shown to this conversation — it belongs to a capture another conversation took (the worker is shared, the pixels are not). Take a capture here and cite the frame it returns. (action_sent=false, recovery=computer_screenshot)`);
   }
 
-  return { noteSnapshot, assertRefOwnership, noteFrame, assertFrameOwnership };
+  return {
+    noteSnapshot,
+    assertRefOwnership,
+    noteDescriptors,
+    descriptorFor,
+    noteFrame,
+    assertFrameOwnership,
+    getFrame,
+    /**
+     * 写之前问权威表：这条 ref 还是不是"这个会话、这一代、这扇窗、没花过"的那一张。
+     *
+     * @param sessionId - 会话标识。
+     * @param ref - 调用方传来的 ref。
+     * @param options.target - `{hwnd?, processId?}`：这次动作落在哪扇窗。只知道一半时只比知道的那一半。
+     * @returns `{ok, code, reason}` —— 与 `ref-registry` 的码一致。
+     */
+    resolveRef(sessionId, ref, { target = null } = {}) {
+      if (typeof ref !== 'string' || ref === '') return { ok: true, code: 'OK', reason: 'no ref was named' };
+      const wanted = target === null
+        ? null
+        : {
+          ...(Number(target.hwnd ?? 0) > 0 ? { hwnd: String(Number(target.hwnd)) } : {}),
+          ...(Number(target.processId ?? 0) > 0 ? { processId: String(Number(target.processId)) } : {}),
+        };
+      const verdict = tokens.resolve({
+        token: ref,
+        sessionKey: sessionKey(sessionId),
+        generation: String(generationOf?.() ?? ''),
+        target: wanted === null || Object.keys(wanted).length === 0 ? null : wanted,
+        requireActionable: true,
+      });
+      return { ok: verdict.ok === true, code: verdict.code, reason: verdict.reason };
+    },
+    /** 写成功之后花掉这张引用；返回记录或 null（没解析过就花，等于没花）。 */
+    consumeRef(ref) {
+      if (typeof ref !== 'string' || ref === '') return null;
+      return tokens.consume(ref);
+    },
+    /** 权威表的大小（诊断用；不暴露 token 内容）。 */
+    tokenCount() { return tokens.size(); },
+  };
 }

@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify tagged release
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version" -or $version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw "Tag must match a stable package.json version"
+          }
+          $manifest = Get-Content -Raw release-manifest.json | ConvertFrom-Json
+          foreach ($file in $manifest.files.name) {
+            if ($file -match '\.(?:js|mjs)$') {
+              node --check $file
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
+          node doctor.mjs --release
+      - name: Pack release and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $pack = npm pack --ignore-scripts --pack-destination dist --json | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $archive = Join-Path dist $pack.filename
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          "$sha  $($pack.filename)" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          "RELEASE_ARCHIVE=$archive" >> $env:GITHUB_ENV
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME $env:RELEASE_ARCHIVE dist/SHA256SUMS.txt --verify-tag --generate-notes

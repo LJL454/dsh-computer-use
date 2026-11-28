@@ -1,5 +1,8 @@
 using System;
 using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 public static class DshNative
@@ -233,6 +236,9 @@ public static class DshNative
     public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
     public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
 
     [DllImport("shcore.dll")]
@@ -297,6 +303,72 @@ public static class DshNative
         }
         catch (Exception) { }
         return GetWindowRect(hWnd, out bounds);
+    }
+
+
+    private static bool PrintWindowRaster(IntPtr hwnd, Bitmap raster)
+    {
+        using (Graphics graphics = Graphics.FromImage(raster))
+        {
+            IntPtr hdc = graphics.GetHdc();
+            try { return PrintWindow(hwnd, hdc, 2); } // PW_RENDERFULLCONTENT
+            finally { graphics.ReleaseHdc(hdc); }
+        }
+    }
+
+    /// Draw in the target's DPI context, then project the raw window into the physical
+    /// DWM-visible rectangle. Invisible resize borders are clipped, never stretched.
+    public static bool CaptureWindowToBitmap(IntPtr hwnd, Bitmap target, RECT visibleBounds, int maxPixels)
+    {
+        RECT physical;
+        if (!GetWindowRect(hwnd, out physical)) return false;
+        int physicalWidth = physical.Right - physical.Left;
+        int physicalHeight = physical.Bottom - physical.Top;
+        if (physicalWidth <= 0 || physicalHeight <= 0) return false;
+
+        IntPtr previous = IntPtr.Zero;
+        Bitmap raster = null;
+        try
+        {
+            try
+            {
+                IntPtr context = GetWindowDpiAwarenessContext(hwnd);
+                if (context == IntPtr.Zero) return false;
+                previous = SetThreadDpiAwarenessContext(context);
+                if (previous == IntPtr.Zero) return false;
+            }
+            catch (EntryPointNotFoundException) { } // Windows without mixed-mode DPI contexts
+            try
+            {
+                RECT logical;
+                if (!GetWindowRect(hwnd, out logical)) return false;
+                int width = logical.Right - logical.Left;
+                int height = logical.Bottom - logical.Top;
+                if (width <= 0 || height <= 0 || (long)width * height > maxPixels) return false;
+                // A GDI window does not supply an alpha channel.
+                raster = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+                if (!PrintWindowRaster(hwnd, raster)) return false;
+            }
+            finally
+            {
+                if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+            }
+
+            var destination = new Rectangle(physical.Left - visibleBounds.Left,
+                physical.Top - visibleBounds.Top, physicalWidth, physicalHeight);
+            using (Graphics graphics = Graphics.FromImage(target))
+            using (var attributes = new ImageAttributes())
+            {
+                bool scaled = raster.Width != physicalWidth || raster.Height != physicalHeight;
+                graphics.CompositingMode = CompositingMode.SourceCopy;
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                graphics.InterpolationMode = scaled ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
+                attributes.SetWrapMode(WrapMode.TileFlipXY);
+                graphics.DrawImage(raster, destination, 0, 0, raster.Width, raster.Height, GraphicsUnit.Pixel, attributes);
+            }
+            return true;
+        }
+        finally { if (raster != null) raster.Dispose(); }
     }
 
     /// Per-monitor-v2 first, then the older shims. Without this the process sees

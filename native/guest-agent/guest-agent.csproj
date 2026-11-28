@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 来宾执行体：用户会话里的协议另一端（控制台，stdin/stdout 走 NDJSON 帧）。
+       首选 `dotnet build`（本机 SDK 见 build-info.json）；SDK 不可用时由 build.mjs
+       退回 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe，所以源码保持 C# 5 语法。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>guest-agent</AssemblyName>
+    <RootNamespace>DshGuestAgent</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>CS0618</NoWarn>
+  </PropertyGroup>
+
+  <!-- capture 的 png/jpeg 编码走 System.Drawing（GDI+）：抓屏本身是 GDI 的 GetDC/BitBlt。 -->
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+  <!-- 契约 r4 §19.1 的文本回读走 .NET Framework 自带的托管 UIA 客户端
+       （System.Windows.Automation：AutomationElement + ValuePattern），不手写 COM 虚表。
+       兜底 csc 链在 build.mjs 里加同名引用，两条链的程序集集合保持一致。 -->
+  <ItemGroup>
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+  </ItemGroup>
+
+</Project>

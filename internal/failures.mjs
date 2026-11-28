@@ -87,8 +87,10 @@ export const FAILURE_RULES = [
   { code: 'CAPTURE_TOO_LARGE', retry: 'never', test: /a capture region may be at most|the capture covers .* pixels, over the|the capture region .* does not overlap the virtual desktop/i, hint: '要抓的范围太大或不在虚拟桌面内。改用 scale 缩小、只抓一个显示器、或传一个更小的 region；region 会被裁剪到桌面内的部分，但完全不相交就会被拒。' },
   { code: 'DISPLAY_UNKNOWN', retry: 'never', test: /display \d+ is out of range/i, hint: '显示器序号不存在。用信封里 displays 列出的序号（0 是主显示器），或用 display: "all"。' },
   { code: 'CAPTURE_SURFACE_UNAVAILABLE', retry: 'reobserve', test: /came back with no contrast at all|require=window was asked for and this window could not render/i, hint: '这次捕获拿不到可用的像素：要么窗口什么都没画、要么桌面没给像素（截图全同色）。换个方式——用 region 抓同一块区域、把窗口置前再试，或者（如果是 require=window 拒的）去掉 require 让它回退到屏幕捕获。' },
-  { code: 'WINDOW_MINIMIZED', retry: 'never', test: /is minimized: what it would render is the placeholder/i, hint: '这个窗口是最小化的——PrintWindow 只会画出系统为它保留的那块几十像素的占位图，不是窗口内容。先恢复它（computer_ui_action 用 control_type Window + action restore），或改用屏幕捕获。' },
-  { code: 'WINDOW_GONE', retry: 'reobserve', test: /is not a window any more|is not a window$|has no usable rectangle/i, hint: '这个 hwnd 已经不是一个可用窗口（被关闭、被销毁，或还没有可用的矩形）。用 computer_windows 重新列一次，用当前存在的句柄。' },
+  { code: 'WINDOW_MINIMIZED', retry: 'never', test: /\[WINDOW_MINIMIZED\]|is minimized: what it would render is the placeholder/i, hint: '窗口已最小化。可先用 focus、computer_windows({ focus_hwnd }) 或 computer_ui_action（control_type Window、action restore）恢复窗口后重试。' },
+  { code: 'WINDOW_GONE', retry: 'reobserve', test: /\[WINDOW_GONE\]|is no longer in the window list|is not a window any more|is not a window$|has no usable rectangle/i, hint: '这个 hwnd 已经不是一个可用窗口（被关闭、被销毁，或还没有可用的矩形）。用 computer_windows 重新列一次，用当前存在的句柄。' },
+  { code: 'WINDOW_REUSED', retry: 'reobserve', test: /\[WINDOW_REUSED\]/, hint: '窗口句柄已被另一个进程或进程实例复用。用 computer_windows 重新找到目标窗口，再使用它当前的句柄。' },
+  { code: 'WINDOW_LIST_UNAVAILABLE', retry: 'reobserve', test: /\[WINDOW_LIST_UNAVAILABLE\]/, hint: '无法读取窗口列表。重新调用 computer_windows，核实目标窗口后再操作。' },
   { code: 'DISPLAY_TOPOLOGY_CHANGED', retry: 'reobserve', test: /the display layout changed since frame/i, hint: '截图之后显示器布局变了（分辨率、缩放或显示器数量），那张图的坐标已经不能映射到现在的屏幕。重新截图再点。' },
   { code: 'DPI_CHANGED', retry: 'reobserve', test: /\[DPI_CHANGED\]/i, hint: '截图之后这个窗口（或整个系统）的 DPI 缩放变了——窗口矩形可能一点没动，但图上的像素已经不再对应同一个物理位置（最常见的原因是窗口被拖到了另一台缩放比不同的显示器）。重新截图再点。' },
   { code: 'BAD_REQUEST', retry: 'never', test: /unknown (command|step action|UI Automation action|key name)|chord such as|needs at least|needs one of|needs hwnd|needs a path|needs a positive|requires |accepts at most|holds at most|must be 'get', 'set' or 'clear'|has no action|the text to locate is required|unsupported image format|empty capture region/i, hint: '参数不合法：按报错里列出的取值修正后重发。' },
@@ -192,7 +194,8 @@ export function decorateFailure(message, context = {}) {
   for (const rule of FAILURE_RULES) {
     if (!rule.test.test(message)) continue;
     const hint = typeof rule.hint === 'function' ? rule.hint(context) : rule.hint;
-    const head = `[${rule.code}] ${message}`;
+    const prefix = `[${rule.code}]`;
+    const head = message.startsWith(prefix) ? message : `${prefix} ${message}`;
     return hint === undefined ? head : `${head}\n下一步：${hint}`;
   }
   return message;
@@ -213,6 +216,8 @@ export function decorateFailure(message, context = {}) {
  * @returns the message, prefixed when the outcome is genuinely unknown.
  */
 export function withOutcomeNote(message, error, cmd, args) {
+  // A lost prepare reply can leave a reservation, but can never apply a desktop action.
+  if (['writerprepare','writerabort','uitext','dxgigrab'].includes(cmd)) return message;
   const dispatched = error?.dispatched === true || error?.canceled === true;
   if (!dispatched || isIdempotentCall(cmd, args)) return message;
   // A refused argument never became an action: the worker validates a request before it

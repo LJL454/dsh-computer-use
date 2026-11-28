@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "net48-x64",
+  "toolchain": "dotnet-build/net48",
+  "sdk": "7.0.401 [C:\\Program Files\\dotnet\\sdk]",
+  "buildCommand": "dotnet build guest-agent.csproj -c Release --nologo -v:m",
+  "executable": "build/guest-agent.exe",
+  "executableSha256": "1775793fb0581929629cce95937ff7556e511254f93fde8cbf9a282fbb43f86b",
+  "sourceRoot": "guest-agent",
+  "sources": {
+    "ChildChannel.cs": "9d9cf1bcc786cbcf8da9354edf722833a6340e53b273af5407e1fa413bc47417",
+    "GuestAgent.cs": "5750f0029298075a810ac0160b8f60cd3599d5619dfb2c57013df6d1f5c3a60b",
+    "GuiAppSession.cs": "04f729b7842860f6124c3cb2b6b73383a8afb4de529f3509d6ebe8d9d0293181",
+    "IdleTransport.cs": "304327f2b5a16cce6e50d5be8f2e8ef9a11a8c0619916f37f0be0e737c0738e7",
+    "Win32App.cs": "86ca9e7338efdd2152eb4a9af5d7068854ec5e72432307d3f28cd96c6592d06d",
+    "build.mjs": "1f80478f19afdebc726f9b80e8db575940d8220baa1d9d2764d1d96a62c92165",
+    "guest-agent.csproj": "9986ae532f5c809836566270b29bee7fd049750105f2a41053ae53bdccd4f095",
+    "idle_editor.py": "52202f0e841187cb230155c9a84b1a612d47e6824dda1fab33a7302d703d917f"
+  }
+}

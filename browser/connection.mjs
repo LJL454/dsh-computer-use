@@ -47,6 +47,18 @@ export class CdpError extends Error {
   }
 }
 
+export function dialogOpenError(dialog, actionSent = false) {
+  const type = String(dialog?.type ?? 'JavaScript').slice(0, 32);
+  const message = String(dialog?.message ?? '').slice(0, 400);
+  return new CdpError(
+    `${type} dialog is open${message ? `: ${JSON.stringify(message)}` : ''}. For a routine choice, use browser_actions with a dialog step and accept true or false. Ask the user first if the choice has significant consequences. Observe the page after resolving the dialog.`,
+    'BROWSER_DIALOG_OPEN',
+    { actionSent, outcomeUnknown: actionSent },
+  );
+}
+
+const dialogSafeCommands = new Set(['Page.enable', 'Page.handleJavaScriptDialog']);
+
 /**
  * Whether a host is this machine.
  * @param host - a hostname or literal address.
@@ -71,6 +83,7 @@ export function parseEndpoint(endpoint) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new CdpError(`the endpoint must be an http(s) address, not ${parsed.protocol}//`, 'BAD_ENDPOINT');
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new CdpError('endpoint credentials, query and fragments are not allowed', 'BAD_ENDPOINT');
   if (!isLoopbackHost(parsed.hostname)) {
     // Not a warning: this is the one boundary that keeps "control a browser" local (§10).
     throw new CdpError(`the endpoint ${parsed.host} is not on this machine. Only a local debugging endpoint is used -- a browser control channel that reaches out over the network is a different thing from the one this plugin offers.`, 'ENDPOINT_NOT_LOCAL');
@@ -84,7 +97,7 @@ async function fetchJson(url, { fetchImpl, timeoutMs, what }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(url, { signal: controller.signal });
+    const response = await fetchImpl(url, { signal: controller.signal, redirect: 'error' });
     if (!response.ok) throw new CdpError(`${what} answered HTTP ${response.status}`, 'CDP_UNAVAILABLE');
     return await response.json();
   } catch (error) {
@@ -123,6 +136,10 @@ export async function discoverEndpoint(endpoint, options = {}) {
   }
   if (!isLoopbackHost(socketUrl.hostname)) {
     throw new CdpError(`the browser reported a WebSocket address on ${socketUrl.hostname}, which is not this machine; it is not followed.`, 'ENDPOINT_NOT_LOCAL');
+  }
+  const expectedScheme = target.url.startsWith('https:') ? 'wss:' : 'ws:';
+  if (socketUrl.protocol !== expectedScheme || socketUrl.hostname !== target.host || Number(socketUrl.port || (expectedScheme === 'wss:' ? 443 : 80)) !== target.port || socketUrl.username || socketUrl.password || socketUrl.hash) {
+    throw new CdpError('the debugger WebSocket must use the verified endpoint authority and transport', 'CDP_AUTHORITY_MISMATCH');
   }
   return {
     endpoint: target.url,
@@ -185,6 +202,7 @@ export class CdpConnection {
     this.pending = new Map();
     this.listeners = new Map();
     this.sessions = new Map();
+    this.dialogs = new Map();
     /** Attach requests in flight, so one target gets one flat session (§8.1). */
     this.attachRequests = new Map();
     /** Goes up on every connect and every disconnect; references carry it (§11). */
@@ -229,6 +247,8 @@ export class CdpConnection {
     this.closedReason = '';
     this.closedCode = '';
     this.negotiated = await discoverEndpoint(this.endpoint, { timeoutMs: Math.min(this.connectTimeoutMs, 2000) });
+    // close() can run while discovery is awaiting HTTP. Do not create a late socket.
+    if (this.state !== 'connecting') throw new CdpError('connection cancelled during discovery', this.closedCode || 'CDP_CLOSED');
     const generation = this.generation + 1;
     const socket = new this.WebSocketImpl(this.negotiated.webSocketDebuggerUrl);
     this.socket = socket;
@@ -330,6 +350,7 @@ export class CdpConnection {
     this.closedReason = reason;
     this.closedCode = 'CDP_DISCONNECTED';
     this.sessions.clear();
+    this.dialogs.clear();
     this.#settleAll(new CdpError(reason, 'CDP_DISCONNECTED', {
       // Every request in the table has already been written to the socket: "the answer never
       // came" is a different fact from "it was never sent" (§5.2).
@@ -364,6 +385,9 @@ export class CdpConnection {
     // (§5.8: a pre-cancelled request produces 0 protocol messages).
     if (signal !== undefined && signal !== null && signal.aborted === true) {
       throw new CdpError(`${method} was cancelled before it was sent`, 'CDP_CANCELLED', { actionSent: false, canceled: true });
+    }
+    if (this.dialogs.has(sessionId) && !dialogSafeCommands.has(method)) {
+      throw dialogOpenError(this.dialogs.get(sessionId));
     }
     this.requestSeq += 1;
     const id = this.requestSeq;
@@ -447,6 +471,7 @@ export class CdpConnection {
 
   /** Forget a session (a closed tab), so a later read does not reuse it. */
   detachSession(targetId) {
+    this.dialogs.delete(this.sessions.get(String(targetId))?.sessionId);
     this.sessions.delete(String(targetId));
     this.attachRequests.delete(String(targetId));
   }
@@ -484,6 +509,7 @@ export class CdpConnection {
   close(reason = 'closed by the plugin', code = 'CDP_CLOSED') {
     this.state = 'closing';
     this.sessions.clear();
+    this.dialogs.clear();
     this.attachRequests.clear();
     const socket = this.socket;
     if (socket !== null) {
@@ -550,6 +576,18 @@ export class CdpConnection {
     }
     if (parsed.method !== undefined) {
       const params = parsed.params ?? {};
+      if (parsed.method === 'Page.javascriptDialogOpening' && sessionId !== '') {
+        this.dialogs.set(sessionId, { id: `${sessionId}:${this.messagesIn}`, type: params.type, message: params.message });
+        for (const entry of this.pending.values()) {
+          if (entry.sessionId === sessionId && !dialogSafeCommands.has(entry.method)) {
+            entry.finish(dialogOpenError(params, true));
+          }
+        }
+      } else if (parsed.method === 'Page.javascriptDialogClosed') {
+        this.dialogs.delete(sessionId);
+      } else if (parsed.method === 'Target.detachedFromTarget') {
+        this.dialogs.delete(String(params.sessionId ?? ''));
+      }
       for (const handler of this.listeners.get(String(parsed.method)) ?? []) {
         try { handler(params, sessionId); } catch { /* a listener must not take the channel down */ }
       }

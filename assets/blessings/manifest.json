@@ -1,0 +1,87 @@
+{
+  "schema": "dsh.blessings.pack/v1",
+  "assetVersion": "blessings-v1",
+  "scenes": {
+    "new-year:eve": {
+      "file": "new-year-eve.jpg",
+      "mime": "image/jpeg",
+      "width": 1024,
+      "height": 1280,
+      "orientation": "portrait",
+      "bytes": 327369,
+      "sha256": "b14213e37191f439557408207b4dd234209b68fbd92e80e695564f08ed0ad928"
+    },
+    "new-year:day": {
+      "file": "new-year-day.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 810,
+      "orientation": "landscape",
+      "bytes": 232668,
+      "sha256": "853c27094a0ea13490e05942994baa49f7b14922b78b3482e5ee50cce7226f5b"
+    },
+    "lunar-eve:paper": {
+      "file": "lunar-eve-paper.jpg",
+      "mime": "image/jpeg",
+      "width": 1024,
+      "height": 1280,
+      "orientation": "portrait",
+      "bytes": 339228,
+      "sha256": "e5f7ee7a700d69be2fc50192f61ccda28709e764016ab32f700889bbd0f6207e"
+    },
+    "lunar-eve:dumpling": {
+      "file": "lunar-eve-dumpling.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 960,
+      "orientation": "landscape",
+      "bytes": 385037,
+      "sha256": "70d3b522d77e5a1efd00f3a6dd44ec7d7eac1be0bb1f3a92280eb7fc9b569faa"
+    },
+    "lunar-eve:vigil": {
+      "file": "lunar-eve-vigil.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 960,
+      "orientation": "landscape",
+      "bytes": 260539,
+      "sha256": "b1fbf85733407e85b8c83da0e82cf85e95b30dcc7ad717f0f102ab3e17e82ac6"
+    },
+    "spring-day1:visit": {
+      "file": "spring-day1-visit.jpg",
+      "mime": "image/jpeg",
+      "width": 1024,
+      "height": 1280,
+      "orientation": "portrait",
+      "bytes": 338918,
+      "sha256": "d54f48f3688f6c214200085356b9e6f70e112899983f0cd3172a0e6f1ce710c2"
+    },
+    "spring-day1:lion": {
+      "file": "spring-day1-lion.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 960,
+      "orientation": "landscape",
+      "bytes": 411351,
+      "sha256": "bc88e2ec2a8f434c7b9c49e8a1b59fdb3e574db98d0985be4fdfe377a3260917"
+    },
+    "spring-day2:fair": {
+      "file": "spring-day2-fair.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 812,
+      "orientation": "landscape",
+      "bytes": 381226,
+      "sha256": "7a7c419f9687b06047962c77dcd0b1b1bbf973347b75f21e6dd455ccfa876dcc"
+    },
+    "spring-day5:wealth": {
+      "file": "spring-day5-wealth.jpg",
+      "mime": "image/jpeg",
+      "width": 1440,
+      "height": 960,
+      "orientation": "landscape",
+      "bytes": 464068,
+      "sha256": "949a15aa0f39be2d3074f4fc89aa1c2e559c3991b0a362ff34a61ae64d00dc48"
+    }
+  }
+}

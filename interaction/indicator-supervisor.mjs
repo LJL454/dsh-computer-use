@@ -35,6 +35,7 @@ export const ACTIVITY_CAPABILITIES = Object.freeze(['visualActivity']);
 
 /** 一次请求的序号与超时。 */
 let nextRequest = 0;
+const PET_EVENTS = new Set(['petClicked', 'petMoved', 'petDropped', 'petContextAction', 'petBubbleClosed']);
 
 /**
  * helper 客户端。一个插件实例一份；`start()` 之前所有方法都抛。
@@ -47,6 +48,10 @@ export class IndicatorSupervisor {
     this.exePath = options.exePath ?? '';
     /** 角色素材目录；空表示不带角色。 */
     this.assetsDir = typeof options.assetsDir === 'string' ? options.assetsDir : '';
+    this.petAssetsDir = options.petAssetsDir ?? '';
+    this.onPetEvent = options.onPetEvent ?? (() => {});
+    this.petVisible = false;
+    this.starting = null;
     this.spawnImpl = typeof options.spawn === 'function' ? options.spawn : spawnChild;
     this.onCancelRequested = typeof options.onCancelRequested === 'function' ? options.onCancelRequested : () => {};
     this.onFault = typeof options.onFault === 'function' ? options.onFault : () => {};
@@ -54,6 +59,8 @@ export class IndicatorSupervisor {
     this.timeouts = { ...INDICATOR_TIMEOUTS, ...(options.timeouts ?? {}) };
     this.maxLineBytes = Number.isFinite(options.maxLineBytes) ? options.maxLineBytes : MAX_LINE_BYTES;
     this.state = 'absent';
+    this.hardwareCaptureExcluded = false;
+    this.fadingUntil = 0;
     this.generation = 0;
     this.helper = null;
     this.info = null;
@@ -83,6 +90,10 @@ export class IndicatorSupervisor {
   }
 
   /** 活动通道是否可用：能力位显式为 true 才算，不假定"协议对得上就支持"。 */
+  get supportsDesktopPet() {
+    return this.capabilities?.desktopPet === true;
+  }
+
   get supportsActivity() {
     return this.capabilities?.visualActivity === true;
   }
@@ -144,19 +155,28 @@ export class IndicatorSupervisor {
    */
   async start() {
     if (this.state === 'ready' || this.state === 'active') return this.info;
+    this.starting ??= this.#startHelper().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  async #startHelper() {
     if (!this.available) {
       this.state = 'unavailable';
       throw new Error(`the interaction indicator helper is not built (${this.exePath || 'no path'}); the overlay and the physical Esc path are unavailable`);
     }
     this.state = 'starting';
+    this.petVisible = false;
     this.exitInfo = null;
     this.exitFlushed = false;
+    this.hardwareCaptureExcluded = false;
+    this.fadingUntil = 0;
     this.generation += 1;
     const generation = this.generation;
     // 角色素材目录必须**显式传进去**：helper 只有拿到 `--assets=` 才会加载角色图集。
     // 少了这个参数，角色开关就是空转 —— 覆盖层照样画，但一个角色都不会出现
     // （health 里 `characterSurface` 会是 `degraded`，`characterFrames` 一直是 0）。
     const helperArgs = this.assetsDir === '' ? [] : [`--assets=${this.assetsDir}`];
+    if (this.petAssetsDir) helperArgs.push(`--pet-assets=${this.petAssetsDir}`);
     const child = this.spawnImpl(this.exePath, helperArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.helper = child;
     this.buffer = '';
@@ -189,7 +209,7 @@ export class IndicatorSupervisor {
     const scopeId = String(args.scopeId ?? '');
     const epoch = Number(args.epoch ?? 0);
     if (scopeId === '') throw new Error('beginScope needs a scopeId');
-    const ready = await this.#request({ method: 'beginScope', scopeId, epoch }, 'scopeReady', this.timeouts.scopeMs);
+    const ready = await this.#request({ method: 'beginScope', scopeId, epoch, showOverlay: args.showOverlay !== false, operating: args.operating !== false, subagent: args.subagent === true }, 'scopeReady', this.timeouts.scopeMs);
     this.scope = { scopeId, epoch };
     this.state = 'active';
     if (ready.visualReady !== true || ready.escapeReady !== true) {
@@ -207,7 +227,7 @@ export class IndicatorSupervisor {
   async updateState(args = {}) {
     if (this.state !== 'active' && this.state !== 'ready') return null;
     this.seq += 1;
-    return this.#request({ method: 'updateState', seq: args.seq ?? this.seq, active: args.active !== false }, 'stateApplied', this.timeouts.commandMs);
+    return this.#request({ method: 'updateState', seq: args.seq ?? this.seq, active: args.active !== false, showOverlay: args.showOverlay, operating: args.operating, subagent: args.subagent }, 'stateApplied', this.timeouts.commandMs);
   }
 
   /**
@@ -245,27 +265,52 @@ export class IndicatorSupervisor {
     return this.lastCompanion;
   }
 
+  async setPetPreferences(preferences) {
+    const reply = await this.#petRequest('setPetPreferences', { preferences });
+    this.petVisible = reply?.enabled === true;
+    return reply;
+  }
+
+  petSay(text, { talk = true } = {}) {
+    return this.#petRequest('petSay', { text, talk });
+  }
+
+  petAction(action, { force = false } = {}) {
+    return this.#petRequest('petAction', force ? { action, force: true } : { action });
+  }
+
+  petDismissBubble() {
+    return this.#petRequest('petDismissBubble');
+  }
+
+  async #petRequest(method, fields = {}) {
+    if (!this.supportsDesktopPet || (this.state !== 'ready' && this.state !== 'active')) return null;
+    return this.#request({ method, ...fields }, 'petApplied', this.timeouts.commandMs);
+  }
+
   /**
    * 截图回退：把覆盖层的像素收起来（方案 4.17.1）。只影响可见性，不解除 Esc 与闩锁。
-   * @returns isualSuspended 载荷，或 null（没有活动 scope）。
+   * @returns `visualSuspended` 载荷，或 null（没有活动 scope）。
    */
   async suspendVisual() {
-    if (this.state !== 'active') return null;
+    if (this.visualGeneration === null) return null;
     return this.#request({ method: 'suspendVisual' }, 'visualSuspended', this.timeouts.commandMs);
   }
 
   /**
    * 截图结束：把像素放回去，并重画一帧。
-   * @returns isualResumed 载荷，或 null。
+   * @returns `visualResumed` 载荷，或 null。
    */
   async resumeVisual() {
-    if (this.state !== 'active') return null;
+    if (this.state !== 'ready' && this.state !== 'active') return null;
     return this.#request({ method: 'resumeVisual' }, 'visualResumed', this.timeouts.commandMs);
   }
 
   /** 当前 helper 代次（截图排除用来核对"恢复时还是不是同一代"）。 */
   get visualGeneration() {
-    return this.state === 'active' ? this.generation : null;
+    const live = this.state === 'active' || (this.state === 'ready' &&
+      (this.petVisible || this.lastCompanion?.effectiveVisible === true || Date.now() < this.fadingUntil));
+    return live ? this.generation : null;
   }
 
   /** 结束当前 scope（幂等；没有 scope 时什么都不做）。 */
@@ -273,7 +318,10 @@ export class IndicatorSupervisor {
     if (this.scope === null) return null;
     const scopeId = this.scope.scopeId;
     this.scope = null;
-    if (this.state === 'active') this.state = 'ready';
+    if (this.state === 'active') {
+      this.state = 'ready';
+      this.fadingUntil = Date.now() + 250;
+    }
     try {
       return await this.#request({ method: 'endScope', scopeId }, 'scopeEnded', this.timeouts.commandMs);
     } catch {
@@ -415,6 +463,9 @@ export class IndicatorSupervisor {
       this.droppedLines += 1;
       return;
     }
+    if (typeof payload?.allWindowsExcludedFromCapture === 'boolean') {
+      this.hardwareCaptureExcluded = payload.allWindowsExcludedFromCapture;
+    }
     if (payload?.event === 'cancelRequested') {
       // Esc：先本地闩锁（helper 已经做了），再通知宿主。这条不占用 requestId。
       this.trace('indicator.cancelRequested', { scopeId: payload.scopeId, epoch: payload.epoch, reason: payload.reason });
@@ -423,6 +474,11 @@ export class IndicatorSupervisor {
       } catch (error) {
         this.trace('indicator.cancelFailed', { message: String(error?.message ?? error) });
       }
+      return;
+    }
+    if (PET_EVENTS.has(payload?.event)) {
+      try { this.onPetEvent(payload); }
+      catch (error) { this.trace('indicator.petEventFailed', { message: String(error?.message ?? error) }); }
       return;
     }
     if (payload?.event === 'topologyChanged') {

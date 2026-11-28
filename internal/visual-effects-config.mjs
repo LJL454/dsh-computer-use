@@ -30,7 +30,14 @@ export const VISUAL_EFFECT_LABELS = Object.freeze({
   bannerTheme: '横幅主题（ocean = 海洋胶囊；plain = 基础底板）',
   bannerCharacterHeightDip: `横幅人物可见高度（DIP，${VISUAL_LIMITS.bannerCharacterHeightDip.min}–${VISUAL_LIMITS.bannerCharacterHeightDip.max}）`,
   cursorCharacterHeightDip: `光标人物可见高度（DIP，${VISUAL_LIMITS.cursorCharacterHeightDip.min}–${VISUAL_LIMITS.cursorCharacterHeightDip.max}）`,
+  cursorCharacterOffsetDip: '人物与指针的距离（DIP）',
+  cursorCharacterOpacity: '光标人物不透明度（0.25–1）',
+  cursorAutoFade: '打字或静止时自动变淡',
+  cursorQuadrantPreference: '光标人物停靠方向',
+  overlayDisplayMode: '边框与横幅显示时机（session = 持续显示，active-only = 仅操作时亮起）',
+  backgroundOverlay: '后台操作时显示边框与横幅',
   cursorCompanion: 'DeepSeek Harness 运行时显示鼠标角色（在 DeepSeek Harness 运行期间让角色跟随鼠标；不会开启电脑操作或高亮提示）',
+  backgroundAppViewer: '后台应用查看器（sidebar = 右侧边栏，external = 独立窗口）',
 });
 
 /**
@@ -69,11 +76,11 @@ export async function buildVisualEffectsConfig(options = {}) {
     if (typeof schema?.default === 'function') schema = schema.default(VISUAL_DEFAULTS[key]);
     return withDescription(schema, VISUAL_EFFECT_LABELS[key]);
   };
-  const union = (key, values) => {
+  const union = (key, values, defaultValue = VISUAL_DEFAULTS[key]) => {
     let schema = typeof z.union === 'function'
       ? z.union(values.map((value) => z.const(value)))
       : (typeof z.any === 'function' ? z.any() : undefined);
-    if (typeof schema?.default === 'function') schema = schema.default(VISUAL_DEFAULTS[key]);
+    if (typeof schema?.default === 'function') schema = schema.default(defaultValue);
     return withDescription(schema, VISUAL_EFFECT_LABELS[key]);
   };
   const Config = z.object({
@@ -87,7 +94,14 @@ export async function buildVisualEffectsConfig(options = {}) {
     bannerTheme: union('bannerTheme', ['ocean', 'plain']),
     bannerCharacterHeightDip: num('bannerCharacterHeightDip'),
     cursorCharacterHeightDip: num('cursorCharacterHeightDip'),
+    cursorCharacterOffsetDip: num('cursorCharacterOffsetDip'),
+    cursorCharacterOpacity: num('cursorCharacterOpacity'),
+    cursorAutoFade: bool('cursorAutoFade'),
+    cursorQuadrantPreference: union('cursorQuadrantPreference', ['auto', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft']),
+    overlayDisplayMode: union('overlayDisplayMode', ['session', 'active-only']),
+    backgroundOverlay: bool('backgroundOverlay'),
     cursorCompanion: bool('cursorCompanion'),
+    backgroundAppViewer: union('backgroundAppViewer', ['sidebar', 'external'], 'sidebar'),
   });
   return { Config, source, error };
 }
@@ -105,6 +119,9 @@ export function visualEffectsPatch(visualEffects) {
     const value = visualEffects[key];
     if (typeof VISUAL_DEFAULTS[key] === 'boolean' && typeof value === 'boolean') patch[key] = value;
     else if (key === 'bannerTheme' && (value === 'ocean' || value === 'plain')) patch[key] = value;
+    else if (key === 'cursorQuadrantPreference' && ['auto', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'].includes(value)) patch[key] = value;
+    else if (key === 'overlayDisplayMode' && ['session', 'active-only'].includes(value)) patch[key] = value;
+    else if (key === 'humanMouseMode' && ['standard', 'fast', 'off'].includes(value)) patch[key] = value;
     else if (typeof VISUAL_DEFAULTS[key] === 'number' && typeof value === 'number' && Number.isFinite(value)) patch[key] = value;
   }
   return patch;

@@ -1,3 +1,4 @@
+import { boundedStage } from './bounded-stage.mjs';
 /**
  * 截图服务：参数规范化、格式推断、信封文案、落盘命名、摘要去重与入库
  * （9.txt §5.4 / §5.5 / §6 第 7 条 / §10）。
@@ -15,9 +16,39 @@
  * 下面的函数体是**从 index.js 原样切出来的**（不是重写）：搬迁脚本按花括号配对取原文，只给声明加了
  * `export`，并把去重状态关进一层工厂。
  */
-import { createHash } from 'node:crypto';
-import { readFile, readdir, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { link, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+export async function saveWorkspaceJpeg({ workspace, savePath, bytes, signal }) {
+  const fail = reason => ({ ok: false, code: 'APP_FRAME_SAVE_FAILED', reason });
+  if (typeof workspace !== 'string' || !isAbsolute(workspace))
+    return fail('当前会话未绑定工作区。');
+  const target = resolve(workspace, savePath);
+  const name = basename(target);
+  if (!['.jpg', '.jpeg'].includes(extname(name).toLowerCase()) || /[<>:"|?*\x00-\x1f]/.test(name))
+    return fail('save_path 必须指向工作区内的 .jpg 或 .jpeg 文件。');
+  let temporary;
+  try {
+    const root = await realpath(workspace);
+    const directory = await realpath(dirname(target));
+    const path = join(directory, name);
+    const local = relative(root, path);
+    if (!local || local === '..' || local.startsWith('..' + sep) || isAbsolute(local))
+      return fail('save_path 必须位于当前工作区内。');
+    temporary = join(directory, '.dsh-frame-' + randomBytes(16).toString('hex') + '.part');
+    await writeFile(temporary, bytes, { flag: 'wx', signal });
+    signal?.throwIfAborted();
+    await link(temporary, path);
+    return { ok: true, path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  } catch (error) {
+    if (error.code === 'EEXIST') return fail('目标文件已存在，请换一个文件名。');
+    if (error.code === 'ENOENT') return fail('目标文件夹不存在。');
+    return fail('未能保存后台截图（' + String(error.code ?? error.name ?? '未知错误') + '）。');
+  } finally {
+    if (temporary) await rm(temporary, { force: true }).catch(() => {});
+  }
+}
 
 export /**
  * One capture request, normalised — the single-shot tool and the batch share this.
@@ -95,16 +126,13 @@ const window = value.activeWindow === '' ? '(untitled)' : `"${value.activeWindow
 const scale = Number(value.scale ?? 1);
 const scaled = Math.abs(scale - 1) > 0.001;
 const mapping = scaled
-  ? `scale: the image is ${value.imageWidth}x${value.imageHeight} px for a ${value.width}x${value.height} px screen region — multiply an image coordinate by ${(1 / scale).toFixed(4)} before using it as a click target`
-  : 'scale: image pixels are screen pixels (1:1)';
+  ? `scale: ${value.imageWidth}x${value.imageHeight} -> ${value.width}x${value.height} (×${(1 / scale).toFixed(4)})`
+  : 'scale: 1:1';
 const unchanged = value.unchanged === true
-  ? '\nunchanged: this frame is byte-identical to the *previous* frame this conversation was shown — nothing on screen has changed since you last looked'
+  ? '\nunchanged: identical to previous frame'
   : '';
-// The image resource being reused and the screen being unchanged are different facts,
-// and the second one is the one worth acting on: an A → B → A sequence reuses the same
-// attachment without the screen having stayed still.
 const reused = value.unchanged !== true && value.reused === true
-  ? '\nreused: this image is the same file already delivered earlier in this conversation (the attachment was not stored twice) — it is not a claim about the screen'
+  ? '\nreused: attachment reused'
   : '';
 // The pacing report, said in one line and only when it carries something the reader can
 // act on. "The screen was still moving" and "you did not ask me to wait, so I did not" are
@@ -169,17 +197,31 @@ const timing = timingParts.length === 0 ? '' : `\ntiming: ${timingParts.join(', 
 // Handing over the frame id is what makes the arithmetic unnecessary: cite it and the
 // worker projects the image pixel for you.
 const frame = typeof value.frame === 'string' && value.frame !== ''
-  ? `\nframe: ${value.frame} — pass it as from_frame with x,y measured *in this image*, and the projection (origin and scale) is done for you, with the frame checked before anything is dispatched`
+  ? `\nframe: ${value.frame} (pass as from_frame with image x,y)`
   : '';
+const captureBlock = value.capture === undefined
+  ? ''
+  : `\nhow: ${value.capture.backend}${value.capture.providerRequested === 'auto' ? ' (auto)' : ''}${value.capture.fallbackReason === undefined ? '' : ` (fallback from ${value.capture.fallbackReason})`}${value.capture.geometryKnown === true
+    ? `; origin (${value.capture.sourceRect?.x},${value.capture.sourceRect?.y})`
+    : `; read-only (${value.capture.geometryReason ?? 'no desktop mapping'})`}`;
+const origin = Number.isFinite(Number(value.x)) && Number.isFinite(Number(value.y))
+  ? `origin (${value.x},${value.y})`
+  : 'no desktop origin (read only)';
+const cursorLine = Number.isFinite(Number(value.cursor?.x)) && Number.isFinite(Number(value.cursor?.y))
+  ? `cursor: (${value.cursor.x}, ${value.cursor.y})`
+  : 'cursor: n/a';
+const coordinatesRule = Number.isFinite(Number(value.x)) && Number.isFinite(Number(value.y))
+  ? `coords: physical pixels, desktop = (${value.x},${value.y}) + image_xy${scaled ? ` * ${(1 / scale).toFixed(4)}` : ''}`
+  : 'coords: read-only frame (no desktop origin)';
 return `<screen_capture>
 file: ${value.path}
-image: ${value.imageWidth}x${value.imageHeight} px (${value.format}), captured at (${value.x},${value.y}) of the Windows virtual desktop
-${mapping}${source}${verification}${frame}${unchanged}${reused}${pacing}${clipped}${crop}${scaleRequest}${timing}
-cursor: (${value.cursor.x}, ${value.cursor.y})
+image: ${value.imageWidth}x${value.imageHeight} px (${value.format}), ${origin}
+${mapping}${source}${captureBlock}${verification}${frame}${unchanged}${reused}${pacing}${clipped}${crop}${scaleRequest}${timing}
+${cursorLine}
 active window: ${window}
 displays:
 ${(value.displays ?? '').split('\n').map((line) => `  ${line}`).join('\n')}
-coordinates: every pixel coordinate in this image and in the computer_* tools is an ABSOLUTE virtual-desktop pixel **in physical pixels** — the units this image is 1:1 with at scale 1, and the units a click or a drag is sent in. It is not a DPI-virtualized coordinate, and it is not a coordinate of the (possibly downscaled) copy of this image that was delivered to you. Add the capture origin (${value.x},${value.y}) to a position measured inside the image before clicking; the file above is always what this envelope describes.
+${coordinatesRule}
 </screen_capture>`;
 }
 
@@ -190,6 +232,7 @@ coordinates: every pixel coordinate in this image and in the computer_* tools is
 export function createCaptureService({ sessionKey }) {
   /** 单调递增的截图文件名序号。 */
   let shotSeq = 0;
+  const filePrefix = `capture-${process.pid}-${randomBytes(6).toString('hex')}-`;
 
   /**
    * sha256 of admitted capture bytes -> the image fields that describe them.
@@ -246,6 +289,12 @@ export function createCaptureService({ sessionKey }) {
    *
    * 关联帧（related）由 worker 决定抓几张，命名是在基名后接 `.related-<index>-<hwnd>`；所以按**基名
    * 前缀**扫一遍所在目录比给每个派生帧单独记账可靠 —— 记账会漏，扫目录不会。
+   *
+   * 同一个道理适用于 WGC/DXGI 的请求临时文件 `<final>.tmp-<requestId>-<hex>`（方案 §五.4）：正常路径
+   * 由 C# 的 `CaptureOutput.Dispose` 清掉，只有进程被硬杀才会留在同目录里——那也是"这次会话的残渣"，
+   * 收尾就该一起带走。三种前缀（`.pending-` / `.related-` / `.tmp-`）都按**基名**（含扩展名）匹配，
+   * 相对/绝对路径与大小写处理维持原样：这里只比较目录项的字面量名字。
+   *
    * 删除是 best effort：文件可能已经不在，或被别的进程占着；失败不该让收尾本身失败。
    * @returns 实际处理过的路径数。
    */
@@ -271,7 +320,11 @@ export function createCaptureService({ sessionKey }) {
       }
       const doomed = entries.filter((entry) => {
         for (const name of names) {
-          if (entry === name || entry.startsWith(`${name}.related-`)) return true;
+          const extension = extname(name);
+          const stem = name.slice(0, name.length - extension.length);
+          if (entry === name || entry.startsWith(`${name}.pending-`) || entry.startsWith(`${name}.related-`) ||
+              entry.startsWith(`${name}.tmp-`) ||
+              (entry.startsWith(`${stem}.related-`) && entry.endsWith(extension))) return true;
         }
         return false;
       });
@@ -288,11 +341,12 @@ export function createCaptureService({ sessionKey }) {
    * @param sessionId - 要收尾的会话。
    * @returns 实际处理过的路径数。
    */
-  async function releaseSession(sessionId) {
+  async function releaseSession(sessionId, { waitForWrites = () => undefined } = {}) {
     const key = sessionKey(sessionId);
     const set = producedBySession.get(key);
     if (set === undefined) return 0;
     producedBySession.delete(key);
+    await waitForWrites();
     return await removeFiles([...set]);
   }
 
@@ -322,11 +376,14 @@ export function createCaptureService({ sessionKey }) {
    * @param format - 'jpeg' 或 'png'。
    * @returns 绝对路径。
    */
-  function nextCapturePath(root, format) {
+  function nextCapturePath(root, format, sessionId) {
     shotSeq += 1;
-    const path = join(root, `capture-${process.pid}-${shotSeq}.${format === 'jpeg' ? 'jpg' : 'png'}`);
+    const path = join(root, `${filePrefix}${shotSeq}.${format === 'jpeg' ? 'jpg' : 'png'}`);
     // 先记在"还没归属"里；`admit` 会把它挪到真正看过它的那个会话名下。
     unclaimed.add(path);
+    // Register before capture so failed encodes and incomplete related captures
+    // are still owned by the turn that created them.
+    if (sessionId !== undefined && sessionId !== null) claim(path, sessionId);
     return path;
   }
 
@@ -353,15 +410,17 @@ export function createCaptureService({ sessionKey }) {
    * @param sessionId - the Session the capture is being shown to.
    * @returns the image fields plus the `reused`/`unchanged` flags, or a note explaining why there are none.
    */
-  async function admitCapture(ctx, path, mediaType, name, sessionId) {
+  async function admitCapture(ctx, path, mediaType, name, sessionId, { context = null } = {}) {
+    const guard = context === null ? {} : {signal:context.signal, remainingMs:context.remainingMs, assertLive:()=>context.assertLive()};
+    context?.assertLive();
     // 谁看过它，它就算谁的 —— 会话收尾时按这个归属删。
     claim(path, sessionId);
     const attachments = ctx.get('attachments');
-    if (attachments === undefined || typeof attachments.saveImages !== 'function') {
+    if (attachments == null || typeof attachments.saveImages !== 'function') {
       return { note: `No attachment store is mounted, so the image is not attached. Read it with the read_image tool: ${path}` };
     }
     try {
-      const data = await readFile(path);
+      const data = await boundedStage(() => readFile(path), guard);
       const digest = createHash('sha256').update(data).digest('hex');
       const key = sessionKey(sessionId);
       // What this session was shown *last*: read here, committed only once the frame really
@@ -389,7 +448,7 @@ export function createCaptureService({ sessionKey }) {
         remember();
         return unchanged ? { image: cached, reused: true, unchanged: true } : { image: cached, reused: true };
       }
-      const [ref] = await attachments.saveImages([{ data: new Uint8Array(data), mediaType, name }]);
+      const [ref] = await boundedStage(() => attachments.saveImages([{ data: new Uint8Array(data), mediaType, name }]), guard);
       if (ref === undefined) {
         // Nothing was stored and nothing was shown, so the record is left alone: a retry of
         // the same capture has to be able to say "you have not seen this".
@@ -419,6 +478,9 @@ export function createCaptureService({ sessionKey }) {
       remember();
       return unchanged ? { image, unchanged: true } : { image };
     } catch (error) {
+      // Cancellation/deadline/auth failures are terminal; an image fallback would publish stale evidence.
+      context?.assertLive();
+      if (['ABORTED','CANCELLED','DEADLINE_EXCEEDED','NOT_AUTHORIZED','TURN_CLOSED'].includes(error?.code)) throw error;
       // The capture itself worked; only the attaching failed, so the "last shown" record is
       // deliberately not committed and the same frame can be attached again on the next call.
       return {
@@ -427,5 +489,5 @@ export function createCaptureService({ sessionKey }) {
     }
   }
 
-  return { nextCapturePath, admit: admitCapture, releaseSession, releaseAll, pendingCount };
+  return { nextCapturePath, admit: admitCapture, releaseSession, releaseAll, pendingCount, ownsName: name => name.startsWith(filePrefix) };
 }

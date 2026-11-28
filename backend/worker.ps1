@@ -1,4 +1,4 @@
-# DSH computer-use backend worker.
+﻿# DSH computer-use backend worker.
 #
 # A long-lived Windows PowerShell process that speaks one JSON request per line on
 # stdin and one JSON response per line on stdout. Compiling the P/Invoke helpers
@@ -153,7 +153,7 @@ function Assert-InputDelivered([int]$sent, [int]$expected, [string]$what, [strin
     throw "[PARTIAL_INPUT] $($delivery.note) ($where; action_sent=true, outcome=unknown). Do not repeat this step as it stands: some of it is already in the application, so observe the desktop (computer_screenshot or computer_ui) and decide from what is actually there."
 }
 
-function Wait-Cancellable([int]$ms, [int]$sliceMs = 100) {
+function Wait-Cancellable([int]$ms, [int]$sliceMs = 10) {
     # A plain Start-Sleep cannot be stopped, and a 30 s wait is exactly the kind of
     # step a cancelling caller is waiting on. Sleep in slices and give up early.
     $remaining = [Math]::Max(0, $ms)
@@ -170,6 +170,9 @@ function Wait-Cancellable([int]$ms, [int]$sliceMs = 100) {
 $nativeSource = @'
 using System;
 using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 public static class DshNative
@@ -403,6 +406,9 @@ public static class DshNative
     public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
     public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
 
     [DllImport("shcore.dll")]
@@ -467,6 +473,72 @@ public static class DshNative
         }
         catch (Exception) { }
         return GetWindowRect(hWnd, out bounds);
+    }
+
+
+    private static bool PrintWindowRaster(IntPtr hwnd, Bitmap raster)
+    {
+        using (Graphics graphics = Graphics.FromImage(raster))
+        {
+            IntPtr hdc = graphics.GetHdc();
+            try { return PrintWindow(hwnd, hdc, 2); } // PW_RENDERFULLCONTENT
+            finally { graphics.ReleaseHdc(hdc); }
+        }
+    }
+
+    /// Draw in the target's DPI context, then project the raw window into the physical
+    /// DWM-visible rectangle. Invisible resize borders are clipped, never stretched.
+    public static bool CaptureWindowToBitmap(IntPtr hwnd, Bitmap target, RECT visibleBounds, int maxPixels)
+    {
+        RECT physical;
+        if (!GetWindowRect(hwnd, out physical)) return false;
+        int physicalWidth = physical.Right - physical.Left;
+        int physicalHeight = physical.Bottom - physical.Top;
+        if (physicalWidth <= 0 || physicalHeight <= 0) return false;
+
+        IntPtr previous = IntPtr.Zero;
+        Bitmap raster = null;
+        try
+        {
+            try
+            {
+                IntPtr context = GetWindowDpiAwarenessContext(hwnd);
+                if (context == IntPtr.Zero) return false;
+                previous = SetThreadDpiAwarenessContext(context);
+                if (previous == IntPtr.Zero) return false;
+            }
+            catch (EntryPointNotFoundException) { } // Windows without mixed-mode DPI contexts
+            try
+            {
+                RECT logical;
+                if (!GetWindowRect(hwnd, out logical)) return false;
+                int width = logical.Right - logical.Left;
+                int height = logical.Bottom - logical.Top;
+                if (width <= 0 || height <= 0 || (long)width * height > maxPixels) return false;
+                // A GDI window does not supply an alpha channel.
+                raster = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+                if (!PrintWindowRaster(hwnd, raster)) return false;
+            }
+            finally
+            {
+                if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+            }
+
+            var destination = new Rectangle(physical.Left - visibleBounds.Left,
+                physical.Top - visibleBounds.Top, physicalWidth, physicalHeight);
+            using (Graphics graphics = Graphics.FromImage(target))
+            using (var attributes = new ImageAttributes())
+            {
+                bool scaled = raster.Width != physicalWidth || raster.Height != physicalHeight;
+                graphics.CompositingMode = CompositingMode.SourceCopy;
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                graphics.InterpolationMode = scaled ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
+                attributes.SetWrapMode(WrapMode.TileFlipXY);
+                graphics.DrawImage(raster, destination, 0, 0, raster.Width, raster.Height, GraphicsUnit.Pixel, attributes);
+            }
+            return true;
+        }
+        finally { if (raster != null) raster.Dispose(); }
     }
 
     /// Per-monitor-v2 first, then the older shims. Without this the process sees
@@ -663,8 +735,8 @@ public static class DshNative
 }
 '@
 
-Add-Type -TypeDefinition $nativeSource -Language CSharp | Out-Null
 Add-Type -AssemblyName System.Drawing | Out-Null
+Add-Type -TypeDefinition $nativeSource -Language CSharp -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) | Out-Null
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 
 # ------------------------------------------------------------- COM UIA engine
@@ -2599,6 +2671,122 @@ $VK['`'] = 0xC0; $VK['['] = 0xDB; $VK['\'] = 0xDC; $VK[']'] = 0xDD; $VK["'"] = 0
 # Keys that must carry KEYEVENTF_EXTENDEDKEY or the target app sees the wrong key.
 $EXTENDED = @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x90)
 
+# Encode cache (plan P1-2, step C1): identical pixels + identical encode spec must not be
+# encoded or written twice.
+#
+# The rules come straight from the plan:
+#   * normalise before comparing - width, height, pixel format and the valid bytes (stride
+#     included) all take part, so two differently sized captures can never share a key;
+#   * hash first, then reuse - the SHA-256 of the raw pixels is the screening test, and the key
+#     also carries format, quality, encoder version and source key; a content digest alone is
+#     never enough to reuse;
+#   * a hit writes the same bytes - the cached file is copied to the requested path, so the
+#     caller still gets a real file at the path it asked for;
+#   * it can be switched off - Set-EncodeCache -Disabled restores per-capture encoding;
+#   * the counters are readable - hits, misses, stores, evictions and copies are all recorded.
+#
+# This file depends on nothing else in the worker, so it can be dot-sourced and tested alone.
+
+$script:EncodeCache = @{}
+$script:EncodeCacheEnabled = $true
+$script:EncodeCacheLimit = 8
+$script:EncodeCacheStats = @{ hits = 0; misses = 0; stores = 0; evictions = 0; copies = 0 }
+$script:EncodeCacheVersion = ('gdi+ ' + [System.Environment]::OSVersion.Version.ToString())
+
+function Get-EncodeCacheRoot {
+    $root = Join-Path ([System.IO.Path]::GetTempPath()) 'dsh-cu-encode-cache'
+    if (-not (Test-Path -LiteralPath $root)) { $null = New-Item -ItemType Directory -Path $root -Force }
+    return $root
+}
+
+function Set-EncodeCache {
+    param([switch]$Enabled, [switch]$Disabled, [int]$Limit = 0)
+    if ($Enabled) { $script:EncodeCacheEnabled = $true }
+    if ($Disabled) { $script:EncodeCacheEnabled = $false }
+    if ($Limit -gt 0) { $script:EncodeCacheLimit = $Limit }
+    return $script:EncodeCacheEnabled
+}
+
+function Clear-EncodeCache {
+    foreach ($entry in $script:EncodeCache.Values) {
+        try { if (Test-Path -LiteralPath $entry.Path) { Remove-Item -LiteralPath $entry.Path -Force } } catch { }
+    }
+    $script:EncodeCache = @{}
+    $script:EncodeCacheStats = @{ hits = 0; misses = 0; stores = 0; evictions = 0; copies = 0 }
+}
+
+function Get-EncodeCacheStats {
+    return @{
+        enabled = [bool]$script:EncodeCacheEnabled
+        entries = $script:EncodeCache.Count
+        limit = [int]$script:EncodeCacheLimit
+        version = $script:EncodeCacheVersion
+        hits = [int]$script:EncodeCacheStats.hits
+        misses = [int]$script:EncodeCacheStats.misses
+        stores = [int]$script:EncodeCacheStats.stores
+        evictions = [int]$script:EncodeCacheStats.evictions
+        copies = [int]$script:EncodeCacheStats.copies
+    }
+}
+
+function Get-PixelSignature {
+    param($Bitmap)
+    if ($null -eq $Bitmap) { return '' }
+    $rect = New-Object System.Drawing.Rectangle 0, 0, $Bitmap.Width, $Bitmap.Height
+    $data = $Bitmap.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $stride = [Math]::Abs($data.Stride)
+        $length = $stride * $Bitmap.Height
+        $buffer = New-Object byte[] $length
+        [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $buffer, 0, $length)
+    } finally {
+        $Bitmap.UnlockBits($data)
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash($buffer)
+    } finally {
+        $sha.Dispose()
+    }
+    return [BitConverter]::ToString($digest).Replace('-', '').ToLowerInvariant()
+}
+
+function Get-EncodeCacheKey {
+    param($Bitmap, [string]$Format, [int]$Quality, [string]$SourceKey = '')
+    $normalisedFormat = $Format.ToLowerInvariant()
+    if ($normalisedFormat -eq 'jpg') { $normalisedFormat = 'jpeg' }
+    return ('{0}|{1}|{2}|{3}x{4}|{5}|stride32' -f $normalisedFormat, $Quality, $SourceKey, $Bitmap.Width, $Bitmap.Height, $script:EncodeCacheVersion)
+}
+
+function Find-EncodeCacheEntry {
+    param([string]$Key, [string]$Signature)
+    if (-not $script:EncodeCacheEnabled -or $Key -eq '' -or $Signature -eq '') { return $null }
+    $entry = $script:EncodeCache[$Key]
+    if ($null -eq $entry) { return $null }
+    if ($entry.Signature -ne $Signature) { return $null }
+    if (-not (Test-Path -LiteralPath $entry.Path)) { $script:EncodeCache.Remove($Key); return $null }
+    return $entry.Path
+}
+
+function Add-EncodeCacheEntry {
+    param([string]$Key, [string]$Signature, [string]$Path)
+    if (-not $script:EncodeCacheEnabled -or $Key -eq '' -or $Signature -eq '') { return }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ($script:EncodeCache.Count -ge $script:EncodeCacheLimit) {
+        $oldest = $script:EncodeCache.GetEnumerator() | Sort-Object { $_.Value.StoredAt } | Select-Object -First 1
+        if ($null -ne $oldest) {
+            try { if (Test-Path -LiteralPath $oldest.Value.Path) { Remove-Item -LiteralPath $oldest.Value.Path -Force } } catch { }
+            $script:EncodeCache.Remove($oldest.Key)
+            $script:EncodeCacheStats.evictions++
+        }
+    }
+    $root = Get-EncodeCacheRoot
+    $extension = if ($Path.ToLowerInvariant().EndsWith('.png')) { 'png' } else { 'jpg' }
+    $cachedPath = Join-Path $root ('{0}.{1}' -f $Signature.Substring(0, [Math]::Min(32, $Signature.Length)), $extension)
+    Copy-Item -LiteralPath $Path -Destination $cachedPath -Force
+    $script:EncodeCache[$Key] = @{ Signature = $Signature; Path = $cachedPath; StoredAt = [DateTime]::UtcNow.Ticks }
+    $script:EncodeCacheStats.stores++
+}
 # ------------------------------------------------------------------- input state
 #
 # Every synthetic press is remembered until its matching release has actually been
@@ -2658,7 +2846,7 @@ function Get-PacingEnvInt([string]$name, [int]$fallback, [int]$minimum, [int]$ma
 # A relative clock, so a system time adjustment (NTP, DST, a manual change) cannot
 # lengthen, shorten or invert a wait that is being measured. Stopwatch is QPC-based.
 $script:Clock = [System.Diagnostics.Stopwatch]::StartNew()
-$script:PostActionMs = Get-PacingEnvInt 'DSH_COMPUTER_USE_SETTLE_MS' 300 0 5000
+$script:PostActionMs = Get-PacingEnvInt 'DSH_COMPUTER_USE_SETTLE_MS' 90 0 5000
 $script:StabilityPollMs = Get-PacingEnvInt 'DSH_COMPUTER_USE_STABILITY_POLL_MS' 250 20 2000
 $script:StabilityCeilingMs = Get-PacingEnvInt 'DSH_COMPUTER_USE_STABILITY_MS' 0 0 30000
 $script:StabilityStableMs = Get-PacingEnvInt 'DSH_COMPUTER_USE_STABLE_MS' 1500 1 30000
@@ -3321,16 +3509,12 @@ function Get-WindowDigest([IntPtr]$hwnd, [int]$maxSide) {
     if (($rect.width * $rect.height) -gt $MAX_CAPTURE_PIXELS) { return '' }
     $bmp = New-Object System.Drawing.Bitmap($rect.width, $rect.height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     try {
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try {
-            $hdc = $g.GetHdc()
-            $drew = $false
-            try {
-                # 0x2 = PW_RENDERFULLCONTENT, the same flag the capture path uses.
-                $drew = [DshNative]::PrintWindow($hwnd, $hdc, 2)
-            } finally { $g.ReleaseHdc($hdc) }
-            if (-not $drew) { return '' }
-        } finally { $g.Dispose() }
+        $visible = New-Object DshNative+RECT
+        $visible.Left = $rect.x
+        $visible.Top = $rect.y
+        $visible.Right = $rect.x + $rect.width
+        $visible.Bottom = $rect.y + $rect.height
+        if (-not [DshNative]::CaptureWindowToBitmap($hwnd, $bmp, $visible, $MAX_CAPTURE_PIXELS)) { return '' }
         return Get-BitmapDigestScaled $bmp $maxSide
     } finally { $bmp.Dispose() }
 }
@@ -3510,7 +3694,23 @@ function Test-BitmapHasContent($bmp) {
     return (($maxLum - $minLum) -gt 8)
 }
 
-function Save-BitmapToFile($bmp, [string]$path, [string]$format, [int]$quality) {
+function Save-BitmapToFile($bmp, [string]$path, [string]$format, [int]$quality, [string]$cacheKey = '') {
+    # 方案 P1-2 的 C1：同键 + 同像素签名时复用上次编码出来的字节。命中只复制文件，不重新编码；
+    # 未命中照常编码，然后把结果登记进缓存。缓存可关闭，行为与加入前完全一致。
+    $signature = ''
+    $key = ''
+    if ($cacheKey -ne '') {
+        $signature = Get-PixelSignature $bmp
+        $key = Get-EncodeCacheKey -Bitmap $bmp -Format $format -Quality $quality -SourceKey $cacheKey
+        $hit = Find-EncodeCacheEntry -Key $key -Signature $signature
+        if ($null -ne $hit) {
+            Copy-Item -LiteralPath $hit -Destination $path -Force
+            $script:EncodeCacheStats.hits++
+            $script:EncodeCacheStats.copies++
+            return
+        }
+        $script:EncodeCacheStats.misses++
+    }
     if ($format -eq 'jpeg' -or $format -eq 'jpg') {
         if ($null -eq $script:JpegCodec) {
             $script:JpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
@@ -3519,9 +3719,10 @@ function Save-BitmapToFile($bmp, [string]$path, [string]$format, [int]$quality) 
         $ps = New-Object System.Drawing.Imaging.EncoderParameters(1)
         $ps.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [int64]$q)
         try { $bmp.Save($path, $script:JpegCodec, $ps) } finally { $ps.Dispose() }
-        return
+    } else {
+        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     }
-    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    if ($key -ne '') { Add-EncodeCacheEntry -Key $key -Signature $signature -Path $path }
 }
 
 # ---------------------------------------------------------------------------
@@ -3904,34 +4105,39 @@ function Do-Screenshot([object]$Arg) {
     # how a healthy window capture reported that it had no contrast at all.
     $hasContent = $null
     try {
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try {
-            if ($captureSource -eq 'window') {
-                $hdc = $g.GetHdc()
-                $drew = $false
-                try {
-                    # 0x2 = PW_RENDERFULLCONTENT. Without it a DirectComposition window
-                    # (Chromium, Electron) hands back an empty frame instead of its content.
-                    $drew = [DshNative]::PrintWindow($windowHwnd, $hdc, 2)
-                } finally { $g.ReleaseHdc($hdc) }
-                if (-not $drew) { $verification.Add('PrintWindow reported failure') }
-                # A window that drew nothing is indistinguishable from a black window, and
-                # handing that back as "here is your window" is worse than admitting the
-                # window path did not work.
-                $hasContent = Test-BitmapHasContent $bmp
-                if (-not $hasContent) {
-                    $verification.Add('the window rendered a uniform frame')
-                    $g.CopyFromScreen($r.x, $r.y, 0, 0, (New-Object System.Drawing.Size($r.width, $r.height)), [System.Drawing.CopyPixelOperation]::SourceCopy)
-                    $captureSource = 'screen'
-                    $verification.Add('fell back to the screen, which shows whatever covers the window')
-                } else {
-                    $verification.Add('the window rendered its own pixels')
+        if ($captureSource -eq 'window') {
+            $visible = New-Object DshNative+RECT
+            $visible.Left = $r.x
+            $visible.Top = $r.y
+            $visible.Right = $r.x + $r.width
+            $visible.Bottom = $r.y + $r.height
+            $drew = [DshNative]::CaptureWindowToBitmap($windowHwnd, $bmp, $visible, $MAX_CAPTURE_PIXELS)
+            if (-not $drew) { $verification.Add('PrintWindow reported failure') }
+            # A window that drew nothing is indistinguishable from a black window, and
+            # handing that back as "here is your window" is worse than admitting the
+            # window path did not work.
+            $hasContent = Test-BitmapHasContent $bmp
+            if (-not $hasContent) {
+                if ($Arg.deferScreenFallback -eq $true) {
+                    throw '[CAPTURE_SCREEN_FALLBACK_REQUIRED] the window did not supply a usable frame'
                 }
+                $verification.Add('the window rendered a uniform frame')
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                try {
+                    $g.CopyFromScreen($r.x, $r.y, 0, 0, (New-Object System.Drawing.Size($r.width, $r.height)), [System.Drawing.CopyPixelOperation]::SourceCopy)
+                } finally { $g.Dispose() }
+                $captureSource = 'screen'
+                $verification.Add('fell back to the screen, which shows whatever covers the window')
             } else {
-                $g.CopyFromScreen($r.x, $r.y, 0, 0, (New-Object System.Drawing.Size($r.width, $r.height)), [System.Drawing.CopyPixelOperation]::SourceCopy)
-                $hasContent = Test-BitmapHasContent $bmp
+                $verification.Add('the window rendered its own pixels')
             }
-        } finally { $g.Dispose() }
+        } else {
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+                $g.CopyFromScreen($r.x, $r.y, 0, 0, (New-Object System.Drawing.Size($r.width, $r.height)), [System.Drawing.CopyPixelOperation]::SourceCopy)
+            } finally { $g.Dispose() }
+            $hasContent = Test-BitmapHasContent $bmp
+        }
         # Evidence, taken from the pixels that are already in hand. A batch fingerprints the
         # screen before and after its steps, and when the frame being encoded *contains* that
         # rectangle, that frame holds the "after" reading: copying the same rectangle off the
@@ -3990,6 +4196,17 @@ function Do-Screenshot([object]$Arg) {
         # the model has to be the one that describes what is actually on disk.
         $encodedWidth = [Math]::Max(1, [int][Math]::Round($sourceW * $scale))
         $encodedHeight = [Math]::Max(1, [int][Math]::Round($sourceH * $scale))
+        # 方案 P1-2 C1 的键里除了编码规格，还要有"来源"：同一个尺寸、同一份像素，来自不同窗口/裁剪时
+        # 仍然是不同的捕获，不能因为像素碰巧相等就复用（方案要求键含来源与 crop）。
+        $captureCacheKey = ''
+        try {
+            # 区域捕获**不进编码缓存**：区域常被用来判断"这一小块有没有变化"（region 条件的指纹），
+            # 命中缓存就等于把上一帧当成新样本，稳定性/变化检测会被静默打断。只缓存整窗/整屏。
+            $hasRegion = $null -ne $Arg.region
+            if (-not $hasRegion) {
+                $captureCacheKey = ('src={0}|crop={1}|region=' -f [string]$Arg.window, [string]$Arg.crop)
+            }
+        } catch { $captureCacheKey = '' }
         if ($encodedWidth -ne $sourceW -or $encodedHeight -ne $sourceH) {
             # Scaling here rather than downstream: the bytes that reach the model are
             # the bytes we encode, so a half-size capture is both a faster encode and
@@ -4002,9 +4219,9 @@ function Do-Screenshot([object]$Arg) {
                 $g2.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
                 $g2.DrawImage($frameBmp, 0, 0, $encodedWidth, $encodedHeight)
             } finally { $g2.Dispose() }
-            Save-BitmapToFile $out $path $format $quality
+            Save-BitmapToFile $out $path $format $quality $captureCacheKey
         } else {
-            Save-BitmapToFile $frameBmp $path $format $quality
+            Save-BitmapToFile $frameBmp $path $format $quality $captureCacheKey
         }
     } finally {
         if ($null -ne $frameBmp -and -not [Object]::ReferenceEquals($frameBmp, $bmp)) { $frameBmp.Dispose() }
@@ -4640,7 +4857,7 @@ function Test-LandingGuard([int64]$targetHwnd, [int]$targetPid, [int]$x, [int]$y
     # old check lived inside the "the window moved" branch, which meant a still window that
     # had been covered by something else passed the guard and took the input.
     #
-    # A pid is not an identity (方案 §3.3 第 3 条: 相同 PID 不足以证明相同窗口): "same process"
+    # A pid is not an identity (方案 §3.3 第 3 条 相同 PID 不足以证明相同窗口: "same process"
     # does not make it the same window, and a second top-level window of the same application
     # sitting over the target would take the input while the receipt said the target had been
     # verified. The outcomes are therefore:
@@ -4663,7 +4880,7 @@ function Test-LandingGuard([int64]$targetHwnd, [int]$targetPid, [int]$x, [int]$y
         return [ordered]@{ ok = $true; how = 'root'; hit = $hit }
     }
     # An explicit declaration is the most specific thing a caller can say about what it expects
-    # to be under the point, so it is answered first (方案 §3.3 第 3 条: a transition the caller
+    # to be under the point, so it is answered first (方案 §3.3 第 3 条 a transition the caller
     # named is followed rather than refused).
     $allowed = $false
     if ($null -ne $allowWindows) {
@@ -4968,7 +5185,7 @@ function Resolve-FramePoint([string]$frameId, [int]$px, [int]$py, [object]$Optio
     $guard = Test-LandingGuard ([int64]$frame.hwnd) ([int]$frame.pid) $x $y $allowWindows
     $activated = $false
     if ($guard.ok -ne $true -and $allowActivate) {
-        # One bounded attempt at recovery (方案 §3.3 第 5 条): bring the target forward and then
+        # One bounded attempt at recovery (方案 §3.3 第 5 条: bring the target forward and then
         # *look again* rather than assuming the activation worked -- SetForegroundWindow is
         # subject to the system's own rules and can quietly do nothing. Exactly one attempt: a
         # recovery that keeps trying is a recovery that hides the problem, and the receipt says
@@ -4981,9 +5198,9 @@ function Resolve-FramePoint([string]$frameId, [int]$px, [int]$py, [object]$Optio
             if ($second.ok -eq $true) {
                 $guard = $second
                 $activated = $true
-                $note = "$note; the target window was brought forward once (allow_activate) and the landing point was checked again".TrimStart(';', ' ')
+                $note = "$note; the target window was brought forward once (allow_activate) and the landing point was checked again".TrimStart([char[]]'; ')
             } else {
-                $note = "$note; the target window was brought forward once (allow_activate) and ($x,$y) was still over hwnd $($second.hit.hwnd), pid $($second.hit.pid)".TrimStart(';', ' ')
+                $note = "$note; the target window was brought forward once (allow_activate) and ($x,$y) was still over hwnd $($second.hit.hwnd), pid $($second.hit.pid)".TrimStart([char[]]'; ')
             }
         }
     }
@@ -4991,7 +5208,7 @@ function Resolve-FramePoint([string]$frameId, [int]$px, [int]$py, [object]$Optio
         return @{ ok = $false; error = "$($guard.reason)" }
     }
     if ("$($guard.note)" -ne '') {
-        $note = "$note; $($guard.note)".TrimStart(';', ' ')
+        $note = "$note; $($guard.note)".TrimStart([char[]]'; ')
     }
     return @{ ok = $true; x = $x; y = $y; drift = $drift; note = $note; guard = $guard; mapping = $mapping; activated = $activated; frame = $frame }
 }
@@ -5107,8 +5324,8 @@ function Do-Drag([object]$Arg) {
 
     # ---------------------------------------------------------------- continuation (§8 后半)
     #
-    # "从刚才那里再画一段"：起点取上一次拖拽的落点，省掉重新定位的往返。句柄由后端持有、带有效期，
-    # 过期或不匹配时**明确拒绝**（DRAG_HANDLE_MISSING / DRAG_HANDLE_STALE），绝不猜一个附近的点接着画；
+    # "从刚才那里再画一段：起点取上一次拖拽的落点，省掉重新定位的往返。句柄由后端持有、带有效期，
+    # 过期或不匹配时*明确拒绝**（DRAG_HANDLE_MISSING / DRAG_HANDLE_STALE），绝不猜一个附近的点接着画；
     # 拒绝发生在任何输入发出之前（action_sent=false）。
     $fromLast = ($null -ne $Arg.fromLast) -and ($Arg.fromLast -eq $true -or "$($Arg.fromLast)" -eq 'true')
     $continueFrom = ''
@@ -6092,7 +6309,7 @@ function Get-VisibleWindows {
         if (-not [DshNative]::WindowBounds($hwnd, [ref]$rect)) { return $true }
         $w = $rect.Right - $rect.Left
         $h = $rect.Bottom - $rect.Top
-        if ($w -lt 40 -or $h -lt 40) { return $true }
+        if (($w -lt 40 -or $h -lt 40) -and -not [DshNative]::IsIconic($hwnd)) { return $true }
         $owner = 0
         [void][DshNative]::GetWindowThreadProcessId($hwnd, [ref]$owner)
         $name = ''
@@ -6320,33 +6537,54 @@ function Do-Windows([object]$Arg) {
         # model cannot act on.
         if ([DshNative]::IsCloaked($hwnd)) { return $true }
         if ([DshNative]::IsToolWindow($hwnd)) { return $true }
-        if ([DshNative]::IsIconic($hwnd)) { return $true }
+        $isMinimized = [DshNative]::IsIconic($hwnd)
+        if ($isMinimized -and -not $Arg.includeMinimized) { return $true }
         $title = [DshNative]::WindowText($hwnd)
         if ([string]::IsNullOrWhiteSpace($title)) { return $true }
         $rect = New-Object DshNative+RECT
         # Visual bounds, not GetWindowRect: the latter includes the invisible resize
         # border Windows 10+ puts around every frame, so it over-reports by ~7 px per
         # side and a region built from it sits offset from what the user sees.
-        if (-not [DshNative]::WindowBounds($hwnd, [ref]$rect)) { return $true }
+        if (-not [DshNative]::WindowBounds($hwnd, [ref]$rect)) {
+            if (-not $isMinimized) { return $true }
+            $rect = New-Object DshNative+RECT
+        }
         $w = $rect.Right - $rect.Left
         $h = $rect.Bottom - $rect.Top
-        if ($w -lt 40 -or $h -lt 40) { return $true }
+        if (-not $isMinimized -and ($w -lt 40 -or $h -lt 40)) { return $true }
         $procId = 0
         [void][DshNative]::GetWindowThreadProcessId($hwnd, [ref]$procId)
         $procName = ''
-        try { $procName = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { $procName = '' }
+        # 方案 P0-5：应用分组要的是**映像身份**与进程创建时间，不是进程名。同名不同 exe 是两
+        # 个应用；同一 exe 的两个实例是两个 PID。两者都拿不到时留空，由宿主标 unknown，绝不猜。
+        $image = ''
+        $startedAt = ''
+        try {
+            $proc = Get-Process -Id $procId -ErrorAction Stop
+            $procName = $proc.ProcessName
+            try { $image = [string]$proc.Path } catch { $image = '' }
+            try { $startedAt = $proc.StartTime.ToUniversalTime().ToString('o') } catch { $startedAt = '' }
+        } catch {
+            # The process may already be gone, or be one this session cannot open (elevated):
+            # the window is still real, so a row with no identity beats dropping it.
+            $procName = ''
+        }
         if ($needle -and $title -notmatch [regex]::Escape($needle) -and $procName -notmatch [regex]::Escape($needle)) { return $true }
         $rows.Add([ordered]@{
             hwnd       = [int64]$hwnd
             title      = $title
             process    = $procName
             pid        = $procId
+            image      = $image
+            startedAt  = $startedAt
             className  = [DshNative]::WindowClass($hwnd)
             x          = $rect.Left
             y          = $rect.Top
             width      = $w
             height     = $h
             foreground = ($hwnd -eq $fg)
+            minimized  = $isMinimized
+            visible    = [DshNative]::IsWindowVisible($hwnd)
         })
         return $true
     }
@@ -6460,7 +6698,7 @@ function Get-ComUiTree([int64]$hwnd, [int]$maxDepth, [int]$maxNodes, [bool]$prob
         [DshUia.Engine]::Find($hwnd, $maxNodes, $probePatterns, $wantName, $wantType, $wantId, $wantFilter, [ref]$rows, [ref]$truncated)
         # A search that finds nothing and a client that cannot answer look the same from here,
         # so the client is asked again before the empty answer is believed -- if the read has
-        # budget left for another traversal (§7.4 第 5 条).
+        # budget left for another traversal (§7.4 第 5 条.
         if ((@($rows)).Count -eq 0 -and (Test-WalkAllowed $ledger)) {
             Add-HealthProbe $ledger
             if (-not [DshUia.Engine]::ClientHealthy($hwnd)) {
@@ -6478,7 +6716,7 @@ function Get-ComUiTree([int64]$hwnd, [int]$maxDepth, [int]$maxNodes, [bool]$prob
             skipped   = 0
             mode      = 'find'
             reinit    = $reinit
-            # §7.4 第 3 条: which conditions the C# find handed to the provider. Computed from
+            # §7.4 第 3 条 which conditions the C# find handed to the provider. Computed from
             # the same inputs and with the same helper the C# uses, so the report cannot drift
             # from what actually happened.
             pushdown  = @(
@@ -6486,7 +6724,7 @@ function Get-ComUiTree([int64]$hwnd, [int]$maxDepth, [int]$maxNodes, [bool]$prob
                 elseif ([DshUia.Engine]::IsExactControlType($wantType)) { 'controlType' }
             )
             # A search enumerates on the provider's side, so there is no client-side walk to
-            # count -- said out loud rather than reported as "visited nothing" (§7.4 第 2 条).
+            # count -- said out loud rather than reported as "visited nothing" (§7.4 第 2 条.
             traversal = [ordered]@{
                 visited = 0; maxQueue = 0; visitBudget = 0; traversalTruncated = $false; elapsedMs = 0; providerSide = $true
                 walks = [int]$ledger.Walks; healthProbes = [int]$ledger.HealthProbes; resets = [int]$ledger.Resets; walkCap = [int]$ledger.Cap
@@ -6534,8 +6772,8 @@ function Get-ComUiTree([int64]$hwnd, [int]$maxDepth, [int]$maxNodes, [bool]$prob
         mode      = 'tree'
         reinit    = $reinit
         legacy    = $legacy
-        # §7.4 第 2 条: what the walk cost, separately from what it returned.
-        # §7.4 第 5 条: and how many traversals this one read took in total, so a retry chain
+        # §7.4 第 2 条 what the walk cost, separately from what it returned.
+        # §7.4 第 5 条 and how many traversals this one read took in total, so a retry chain
         # cannot become invisible work.
         traversal = [ordered]@{
             visited           = [int]$walked
@@ -6575,7 +6813,7 @@ function Test-LegacyBridgeRows($rows) {
 }
 
 function Get-VisitBudget([int]$maxNodes, $explicit) {
-    # How many nodes the traversal may *visit* (§7.4 第 2 条), which is a different question
+    # How many nodes the traversal may *visit* (§7.4 第 2 条, which is a different question
     # from how many rows it may return.
     #
     # A caller that names `max_visited` gets exactly that, with 0 meaning "no limit". Without
@@ -6597,7 +6835,7 @@ function New-WalkLedger {
     # One read used to be able to traverse the same window several times over: the walk itself,
     # a re-walk after an in-process client re-creation, a second re-walk when the bridge rows
     # looked legacy, plus two client-health probes -- and then the *host* may restart the whole
-    # worker and repeat the read on top of that (§7.4 第 5 条: 控制重试总量). Each of those is
+    # worker and repeat the read on top of that (§7.4 第 5 条 控制重试总量). Each of those is
     # a full traversal of a window that may be large, so they are counted in one place and
     # bounded, instead of being added one at a time by whoever needs another retry.
     return [pscustomobject]@{
@@ -10508,6 +10746,10 @@ function Do-Batch([object]$Arg) {
             # Cancellation is checked per step, not per call: the point of cancelling a
             # batch is that the *rest* of it does not happen. It is inside the try so
             # the caller still gets the steps that did run, plus the index it stopped at.
+            # Plan P1-3: a step that is about to run says so, after the deadline check and
+            # before cancellation — so a listener sees "reached step N", never a step that
+            # was already refused. Only when the request asked for events.
+            if ($eventsWanted) { Write-ProtocolEvent $id 'step-dispatched' $index }
             Assert-NotCancelled "before step $index of $($steps.Count) ('$action')"
             if ($guardWindows -and ($FOREGROUND_STEP_ACTIONS -contains $action)) {
                 $namesWindow = ($null -ne $step.into_hwnd) -or ($null -ne $step.from_frame -and "$($step.from_frame)" -ne '')
@@ -10676,10 +10918,14 @@ function Do-Batch([object]$Arg) {
                     }
                     if ($spent -lt $wanted) {
                         $performed.Add("wait $([Math]::Round($spent / 1000.0, 2))s of the $([Math]::Round($seconds, 2))s asked for (this call's deadline is closer)")
+                        # Plan P1-3: the step ended (partially, on budget) — the listener hears the end
+                        # of the step it heard the start of.
+                        if ($eventsWanted) { Write-ProtocolEvent $id 'step-completed' $index }
                         $outcome = 'deadline-partial'
                         if ($nextStep -lt 0) { $nextStep = [int]$index }
                     } else {
                         $performed.Add("wait $([Math]::Round($seconds, 2))s")
+                        if ($eventsWanted) { Write-ProtocolEvent $id 'step-completed' $index }
                     }
                 }
                 'wait_for' {
@@ -10711,6 +10957,12 @@ function Do-Batch([object]$Arg) {
                     $line = "wait_for $($r.what) -> $(if ($r.satisfied) { 'satisfied' } else { 'not satisfied' }) after $($r.waitedMs) ms in $($r.polls) check(s)"
                     if (-not $r.satisfied) { $line = "$line; the condition was never true inside the budget" }
                     $performed.Add($line)
+        # Plan P1-3: the step's own receipt exists, so the step is over — including a wait_for that
+        # was never satisfied, which is a real ending and must not look like a step that hung.
+        if ($eventsWanted) { Write-ProtocolEvent $id 'step-completed' $index }
+        # A satisfied condition is the one place a batch can honestly say "verified": the state the
+        # caller waited for was actually observed. Everything else stays "dispatched", never "verified".
+        if ($eventsWanted -and $r.satisfied) { Write-ProtocolEvent $id 'step-verified' $index }
                     # The condition report is attached to the step log line, not sent as a
                     # failure: a wait that timed out leaves the caller with a real
                     # observation ("still nothing") that is worth acting on.
@@ -10832,6 +11084,11 @@ function Do-Batch([object]$Arg) {
             elseif ($partialSend) { $stepState = 'partial' }
             elseif ($phrase -match 'action_sent=true') { $stepState = 'dispatched' }
             $progress = @(New-BatchProgress $steps $index $stepState)
+            # Plan P1-3: the step that stopped the batch says how it stopped — cancelled is its own
+            # ending, not a flavour of failure, because the caller asked for it.
+            if ($eventsWanted) {
+                Write-ProtocolEvent $id $(if ($cancelled) { 'step-cancelled' } else { 'step-failed' }) $index
+            }
             $failure = [ordered]@{
                 performed = @($performed.ToArray())
                 count     = $performed.Count
@@ -11610,6 +11867,14 @@ function Write-Line([object]$payload) {
     $stdout.WriteLine($json)
 }
 
+# 方案 P1-3：请求级进度事件。只有请求里带 `events = $true` 时才写，旧宿主看不到任何额外行；
+# 每行都是完整 JSON（Write-Line 一次一行），日志走 stderr，不会混进协议。
+$script:EventSeq = 0
+function Write-ProtocolEvent([object]$requestId, [string]$status, [int]$step) {
+    $script:EventSeq = [int]$script:EventSeq + 1
+    Write-Line @{ type = 'event'; requestId = $requestId; seq = $script:EventSeq; generation = $script:BootGen; step = $step; status = $status }
+}
+
 # The build identity: the content hash of this script. The host hashes the same file and
 # compares the two at startup, so a half-applied upgrade -- a new index.js talking to an old
 # worker.ps1, or the other way round -- is named at the first call instead of turning up
@@ -11664,7 +11929,7 @@ $script:Capabilities = @(
     ,'release.independent'     # held input is mirrored, so a killed worker can still be released
 )
 
-Write-Line @{ ready = $true; info = @{ dpi = $dpiMode; dpiActual = $dpiActual; screens = @(Get-ScreenList); virtual = Get-VirtualBounds; pid = $PID; version = $PSVersionTable.PSVersion.ToString(); generation = $script:BootGen; protocol = 2; frameProtocol = $script:FrameProtocol; build = $script:BuildId; releaseBuild = $script:ReleaseBuildId; capabilities = @($script:Capabilities); actions = @($STEP_ACTIONS); uiaActions = @($UIA_STEP_ACTIONS); cancelFile = $script:CancelFile; pacing = (Get-PacingConfig) } }
+Write-Line @{ ready = $true; info = @{ dpi = $dpiMode; dpiActual = $dpiActual; screens = @(Get-ScreenList); virtual = Get-VirtualBounds; pid = $PID; version = $PSVersionTable.PSVersion.ToString(); generation = $script:BootGen; protocol = 3; frameProtocol = $script:FrameProtocol; build = $script:BuildId; releaseBuild = $script:ReleaseBuildId; capabilities = @($script:Capabilities); actions = @($STEP_ACTIONS); uiaActions = @($UIA_STEP_ACTIONS); cancelFile = $script:CancelFile; pacing = (Get-PacingConfig) } }
 
 while ($true) {
     $line = $stdin.ReadLine()
@@ -11672,12 +11937,15 @@ while ($true) {
     $line = $line.Trim()
     if ($line -eq '') { continue }
     $id = 0
+    $eventsWanted = $false
     try {
         $req = $line | ConvertFrom-Json
         $id = $req.id
+        $eventsWanted = ($req.events -eq $true)
         $script:RequestSeq = [int]$script:RequestSeq + 1
         $cmd = [string]$req.cmd
         if (-not $handler.ContainsKey($cmd)) { throw "unknown command '$cmd'" }
+        if ($eventsWanted) { Write-ProtocolEvent $id 'dispatched' 0 }
         # `& $handler[$cmd] $req.args` runs the handler in *this* script's scope: a script
         # block is not a closure, so a variable a handler assigns while a variable of the
         # same name exists here lands here -- and outlives the command. That is how a
@@ -11686,6 +11954,7 @@ while ($true) {
         # batch builds are typed lists rather than arrays, so neither can be re-resolved
         # into something that does not support `.Add`.
         $outcome = & $handler[$cmd] $req.args
+        if ($eventsWanted) { Write-ProtocolEvent $id 'completed' 1 }
         Write-Line @{ id = $id; ok = $true; result = $outcome }
         if ($cmd -eq 'shutdown') { break }
     } catch {
@@ -11694,6 +11963,8 @@ while ($true) {
         # caller asked for the stop, and the two need different reactions (nothing to
         # fix vs. something to fix).
         $cancelled = $msg.StartsWith('[CANCELED]', [System.StringComparison]::Ordinal)
+        # 失败与取消是两个结局：事件里如实分开，调用方不必从错误字符串里猜。
+        if ($eventsWanted) { Write-ProtocolEvent $id $(if ($cancelled) { 'cancelled' } else { 'failed' }) 1 }
         Write-Line @{ id = $id; ok = $false; error = $msg; canceled = $cancelled }
     } finally {
         # The marker belongs to the command it was set for. Clearing it here -- and the

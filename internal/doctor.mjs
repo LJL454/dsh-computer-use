@@ -18,6 +18,7 @@
  *     与 `RELEASE_BUILD_MISMATCH` 也会让 `ok` 变成 false。
  */
 import { statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join, sep } from 'node:path';
 import { POWERSHELL_CANDIDATES, locatePowerShell } from './powershell.mjs';
 import { WORKER_PATH, RELEASE_PATH } from './build-check.mjs';
@@ -94,6 +95,7 @@ export function collectDoctorReport({
   indicator = null,
   backend = null,
   hideToolSchemasWhenOff = true,
+  evidenceTickets = null,
   insideHost = false,
   mode = insideHost ? 'host' : 'offline',
   host = null,
@@ -288,6 +290,39 @@ export function collectDoctorReport({
       '完整浏览器能力需要 Node 22+（全局 WebSocket 稳定）；不要为此升级宿主内嵌 Node 而不做验证。');
   }
 
+  let dwmFrameInterval = null;
+  if (supported && platform === 'win32') {
+    try {
+      const regOut = execFileSync('reg.exe', [
+        'query',
+        'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations',
+        '/v', 'DWMFRAMEINTERVAL',
+      ], { encoding: 'utf8', timeout: 1500, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const m = /DWMFRAMEINTERVAL\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(regOut);
+      if (m) dwmFrameInterval = parseInt(m[1], 16);
+    } catch {
+      dwmFrameInterval = null;
+    }
+    if (dwmFrameInterval === null || dwmFrameInterval > 8) {
+      note('info', 'DWM_FRAME_INTERVAL_SUBOPTIMAL',
+        `子会话 DWM 帧间隔当前为 ${dwmFrameInterval === null ? '系统默认（约 30-60 FPS 上限）' : `${dwmFrameInterval}ms（约 ${Math.round(1000 / Math.max(1, dwmFrameInterval))} FPS 上限）`}，未解锁 120 FPS 上限。`,
+        '以管理员权限执行 reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations" /v DWMFRAMEINTERVAL /t REG_DWORD /d 8 /f 并重启子会话以解锁 60-120 FPS。');
+    }
+    try {
+      const plOut = execFileSync('reg.exe', [
+        'query',
+        'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\PasswordLess\\Device',
+        '/v', 'DevicePasswordLessBuildVersion',
+      ], { encoding: 'utf8', timeout: 1500, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const pm = /DevicePasswordLessBuildVersion\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(plOut);
+      if (pm && parseInt(pm[1], 16) >= 2) {
+        note('info', 'WTS_CHILD_PASSWORDLESS_MODE',
+          '系统已开启“仅允许 Windows Hello 登录”（DevicePasswordLessBuildVersion=2），使用 PIN/生物识别登录后的会话可能无法免密自动登录 WTS 子会话（表现为 WTS_LOCAL_CONNECTION_TIMEOUT）。',
+          '打开后台应用时，如果弹出 Windows 安全中心，请在其中完成登录，当前任务会自动继续。');
+      }
+    } catch { /* non-fatal */ }
+  }
+
   if (hostMode) {
     if (registrationFailures.length > 0) {
       note('fatal', 'TOOLS_REFUSED',
@@ -471,6 +506,9 @@ export function collectDoctorReport({
       // 排障时"没有横幅"与"helper 根本没起来"是两件事，报告里必须能分开看。
       indicator: indicator === null || indicator === undefined ? null : { ...indicator },
       backend: backend === null ? null : { ...backend },
+      // 复核第 2 条：诊断页是**人**看的地方，"票据不是批准"这句话必须出现在这里。
+      // 没有传进来就是 `null`——不发明一个看起来像"检查过"的块。
+      evidenceTickets: evidenceTickets === null || evidenceTickets === undefined ? null : { ...evidenceTickets },
       browser,
       host,
       profile: profile === null ? null : {

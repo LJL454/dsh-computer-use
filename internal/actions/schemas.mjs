@@ -266,6 +266,9 @@ function checkActionRules(action, step, index) {
       fail('needs a condition: a name/text to appear, or a url substring.', 'condition');
     }
   }
+  if (action === 'wait' && (step.seconds === undefined) === (step.ms === undefined)) {
+    fail('needs exactly one of seconds or ms.', 'seconds');
+  }
 }
 
 /** 值的中文类型名，只出现在报错里。 */

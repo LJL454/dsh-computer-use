@@ -1,7 +1,7 @@
 /**
  * 构建校验：宿主怎么确认"正在跑的工作进程就是这次装上的那份代码"（9.txt §7.2 / §13.5）。
  *
- * 从 `index.js` 搬出来的（§10 的宿主半边拆分）：这一块自成一体——它只读两个文件的哈希、
+ * 从 `index.js` 搬出来的（§10 的宿主半边拆分）：这一块自成一体——它复用同一个 EXE 的哈希、
  * 记一个数字、有一个开关，不碰会话、工具或路由；把状态关在这里，比散在 6k 行的入口里好核对。
  *
  * 两条规矩：
@@ -9,11 +9,11 @@
  *   1. **覆盖实际执行的全部代码**：长驻 worker 与独立输入释放都由 `dsh-worker.exe`
  *      实现。协议仍分别报告两个身份，但现在它们必须匹配同一个 EXE 的哈希。
  *   2. **读取有成本，所以有记忆，但记忆是可关的**：每次调用都同步读 606 KB 是 §7.2 要修的
- *      高频路径开销；这里改成异步读 + 按"文件身份（dev/ino/size/mtime）"记忆 + 30 秒上限，
+ *      高频路径开销；这里按文件身份复用哈希，文件变化后重新读取，不定期重复哈希相同字节，
  *      并留一个开关（`verifyWorkerBuildEveryCall`）在排查时退回"每次都真读"。
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -27,26 +27,6 @@ export const WORKER_PATH = fileURLToPath(new URL('../backend/dsh-worker.exe', im
  * 另一个构建的话，按下去的可能是用户从没按过的键。
  */
 export const RELEASE_PATH = fileURLToPath(new URL('../backend/dsh-worker.exe', import.meta.url));
-
-/**
- * 一个文件的构建标识，原样读盘。
- *
- * 给宿主**自己**执行的脚本用：它们很小、每次启动只读一次，而且不在热路径上——老实读一遍就是
- * 最合适的做法。
- * @param {string} path 文件路径。
- * @returns {Promise<string>} 16 个十六进制字符，读不到时为空串。
- */
-export async function hashFileOnDisk(path) {
-  try {
-    const bytes = await readFile(path);
-    return createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-  } catch {
-    return '';
-  }
-}
-
-/** 记忆可以被信任多久（§7.2）。过了这个点就重新读一遍。 */
-const BUILD_TRUST_MS = 30_000;
 
 /** 上次校验过的摘要，连同它来自的那个文件身份。 */
 let buildVerification = null;
@@ -63,7 +43,7 @@ let buildReads = 0;
 let buildCacheEnabled = true;
 
 /**
- * 文件身份：设备号、inode、大小、mtime。
+ * 文件身份：设备号、inode、大小、mtime、ctime。
  *
  * 刻意不止"时间戳没变"：一次复用时间戳的替换（或同一文件系统刻内写出同样大小的构建）会改变
  * inode 或大小，组合起来才让下面那条捷径变成**可核对的判断**而不是猜测。读不到身份时返回空串，
@@ -73,7 +53,7 @@ let buildCacheEnabled = true;
 function workerFileIdentity() {
   try {
     const info = statSync(WORKER_PATH);
-    return `${info.dev}:${info.ino}:${info.size}:${Math.round(info.mtimeMs)}`;
+    return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
   } catch {
     return '';
   }
@@ -83,7 +63,7 @@ function workerFileIdentity() {
  * 构建标识：不阻塞事件循环，也不是每次都真读。
  *
  *   - 读取是异步的，并发校验共用同一次进行中的读；
- *   - 摘要与**文件身份**一起记住，只有身份没变且记忆未过期才复用；
+ *   - 摘要与**文件身份**一起记住，身份没变时复用；
  *   - 身份变了（或读不到身份）就落到真读，所以被替换的文件仍会被发现，旧 worker 也不会被放行。
  * @returns {Promise<string>} 16 个十六进制字符，读不到时为空串。
  */
@@ -92,8 +72,7 @@ export async function workerBuildOnDiskAsync() {
   if (identity === '') return '';
   if (buildCacheEnabled
     && buildVerification !== null
-    && buildVerification.identity === identity
-    && Date.now() - buildVerification.at < BUILD_TRUST_MS) {
+    && buildVerification.identity === identity) {
     return buildVerification.digest;
   }
   if (buildReadInFlight !== null) return await buildReadInFlight;
@@ -102,8 +81,8 @@ export async function workerBuildOnDiskAsync() {
       const bytes = await readFile(WORKER_PATH);
       const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
       buildReads += 1;
-      // 身份在**读之后**取：读写之间文件若变过，记下的就是新身份，下次会重读。
-      buildVerification = { identity: workerFileIdentity(), digest, at: Date.now() };
+      // 读前、读后的文件身份必须一致，避免把旧字节缓存在替换后文件的身份下。
+      buildVerification = workerFileIdentity() === identity ? { identity, digest } : null;
       return digest;
     } catch {
       return '';

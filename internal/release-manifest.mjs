@@ -29,9 +29,15 @@ export const MANIFEST_NAME = 'release-manifest.json';
 const ROOT_FILES = [
   'index.js',
   'client.js',
+  // C1 第一刀：`client.js` 用 `require.async('./client.animation-settings.js')` 取这个分块，
+  // 文件名必须在发行包里逐字存在；漏了它，装到别的机器就是 404（白名单不会替我们兜底）。
+  'client.animation-settings.js',
+  'client.pet-settings.js',
+  'client.blessing-card.js',
   'doctor.mjs',
   'setup.mjs',
   'package.json',
+  'icon.svg',
   'cordis.patch.yml',
   'INSTALL.md',
   'README.md',
@@ -47,7 +53,7 @@ const ROOT_FILES = [
 const INSTALLER_FILES = ['tools/fix-profile-links.ps1'];
 
 /** Directories whose every file is executed or read at runtime. */
-const RUNTIME_DIRS = ['backend', 'browser', 'internal', 'interaction', 'assets/character'];
+const RUNTIME_DIRS = ['backend', 'browser', 'internal', 'interaction', 'assets/character', 'assets/pet', 'assets/blessings'];
 
 /**
  * 原生 helper 的**运行产物**（复核结论第 4 条：发行身份必须覆盖实际运行的 native helper）。
@@ -58,6 +64,23 @@ const RUNTIME_DIRS = ['backend', 'browser', 'internal', 'interaction', 'assets/c
  */
 const NATIVE_RUNTIME_FILES = [
   'native/indicator-helper/build/dsh-interaction-indicator.exe',
+  // 第二阶段：子会话能力探针。它**只读**，但它是"这台机器到底能不能起来宾"的唯一证据来源，
+  // 所以它随包发行、进发行身份——否则装到目标机上只能得到 PROBE_NOT_BUILT。
+  'native/session-probe/build/session-probe.exe',
+  // 第三阶段：来宾执行体。它是协议的另一端，不随包发行就等于"装到目标机上永远握不上手"。
+  'native/private-desktop/build/private-app.exe',
+  'native/guest-agent/build/guest-agent.exe',
+  'native/guest-agent/idle_editor.py',
+  // 第三阶段第 2 轮：RunEx 投递 helper（`IRegisteredTask::RunEx` + TASK_RUN_USE_SESSION_ID）。
+  // 没有它，把来宾代理投进子会话这一步在代码里就只是一句"需要 helper"。
+  'native/runex-helper/build/runex-helper.exe',
+  // 第三阶段第 3 轮：父桌面状态探针（锁屏/注销/断连三种事实）。
+  'native/parent-state/build/parent-state.exe',
+  'native/child-session-connector/build/MSTSCLib.dll',
+  'native/child-session-connector/build/child-session-connector.exe',
+  'native/child-session-connector/build/ChildSessionSignIn.exe',
+  'native/app-viewer/build/app-viewer.exe',
+  'native/app-streamer/build/app-streamer.exe',
 ];
 
 /** The optional preset bundle is shipped in the same zip but installed separately. */
@@ -277,6 +300,54 @@ export function readReleaseManifest(root = PACKAGE_ROOT) {
  * @param options.version - expected package version (defaults to package.json).
  * @returns the comparison, including `buildId` for status reports even when no manifest exists.
  */
+/**
+ * A digest over the packaged documents（方案 P2-8 第 3 步的"包内文件/hash 验证"）.
+ *
+ * `docs` is packaged but deliberately **not** part of the per-file build identity: a wording change
+ * in a document should not look like a runtime change. This digest gives the other half — the
+ * package can still prove that the documents it ships are the ones that were reviewed — without
+ * making every doc edit move `releaseBuildId`.
+ */
+/**
+ * **随包发布**的文档清单（方案 P2-8 第 3 步 + 分发修正）.
+ *
+ * 这份清单必须与 `package.json` 的 `files` 里那几条 `docs/...` 逐字一致——`release-guard-test.mjs`
+ * 会对它们做等值断言，防止一边加文档、另一边忘了发布。
+ *
+ * 为什么必须显式列：旧的 `docsDigest` 把 `docs/` 下**所有** `.md`/`.json` 都哈希进去。开发树里有 40 多个
+ * （验收清单、基线、审计记录、本轮的实施记录…），而 `files` 白名单只发布 4 个。于是**任何别人装到的
+ * 副本都永远 `matches: false`**：`doctor` 与 `/status` 会说这个包和它自己的清单不符，而它其实完好。
+ * 一个只在作者机器上成立的校验，比没有校验更糟。
+ *
+ * 现在的口径是"这个包能证明**它发布的那些文档**是评审过的那几份"：只哈希这 4 个；开发树里新增任何
+ * 内部文档都不再影响发布身份。
+ */
+export const SHIPPED_DOCS = Object.freeze([
+  'application-policy.md',
+  'diagnostics-and-evidence.md',
+  'errors.generated.md',
+  'compatibility.generated.md',
+]);
+
+function docsDigest(root = PACKAGE_ROOT) {
+  const dir = join(root, 'docs');
+  const hash = createHash('sha256');
+  let files = 0;
+  // 顺序固定：清单是评审过的那一份，不依赖目录迭代顺序。
+  for (const name of SHIPPED_DOCS) {
+    let bytes;
+    try {
+      bytes = readFileSync(join(dir, name));
+    } catch {
+      // 缺一份**应当发布**的文档 = 这个包不完整，按"数量不符"报出来，而不是静默跳过。
+      continue;
+    }
+    files += 1;
+    hash.update(name).update('\0').update(bytes).update('\0');
+  }
+  return { files, sha256: hash.digest('hex') };
+}
+
 export function verifyRelease(root = PACKAGE_ROOT, { version } = {}) {
   const identity = buildReleaseIdentity(root);
   const shipped = readReleaseManifest(root);
@@ -335,12 +406,19 @@ function compareRelease(root, identity, shipped, packageManifest, version) {
   const nameMatches = manifest.name === packageManifest?.name;
   const versionMatches = manifest.version === expected;
   const buildIdMatches = manifest.releaseBuildId === identity.buildId;
+  // A manifest written before this digest existed simply has no `docs` entry; it is not treated as
+  // a mismatch (old packages stay verifiable), but a manifest that carries one must be right.
+  const currentDocs = manifest.docs === undefined ? null : docsDigest(root);
+  const docsMatch = currentDocs === null
+    || (manifest.docs?.sha256 === currentDocs.sha256 && Number(manifest.docs?.files ?? -1) === currentDocs.files);
+  if (currentDocs !== null) result.docs = { matches: docsMatch, files: currentDocs.files, sha256: currentDocs.sha256 };
   result.checks = {
     name: nameMatches,
     version: versionMatches,
     releaseBuildId: buildIdMatches,
     fileSet: result.missing.length === 0 && result.extra.length === 0,
     hashes: result.mismatched.length === 0,
+    ...(currentDocs === null ? {} : { docs: docsMatch }),
   };
   result.matches = Object.values(result.checks).every(Boolean);
   return result;
@@ -371,14 +449,38 @@ export function writeReleaseManifest(root = PACKAGE_ROOT, { builtAt = new Date()
     // `sourceSha256` 是**签名前**的构建产物哈希（方案 4.19.5 的"源正文对应关系"）。签名会改字节，
     // 所以最终的 `sha256` 与它不同是正常的；两者都记下来，才能在签名之后回答"这份发布物来自哪次构建"。
     files: identity.files.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256, sourceSha256: sha256 })),
+    // 文档随包但不算运行时身份；单独记一个摘要，让"发出去的文档是评审过的那份"可验证。
+    docs: docsDigest(root),
   };
   const path = join(root, MANIFEST_NAME);
+  // **内容没变就不要改文件。**
+  //
+  // `builtAt` 是"内容最后一次变化的时间"，不是"最后一次调用写入的时间"。两者混在一起时，一个只是
+  // 重新调用写入器的测试（`release-signature-test` 会这么做）会改掉清单字节，于是冻结过的 ledger 全部
+  // 判成"源码在证据之后变了"——一次无害的写入看起来像篡改。所以：除 `builtAt` 外完全相同时，保留旧时间戳，
+  // 文件一个字节都不动。
+  const existing = (() => {
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+      return null;
+    }
+  })();
+  const sameExceptBuiltAt = existing !== null
+    && JSON.stringify({ ...existing, builtAt: '' }) === JSON.stringify({ ...manifest, builtAt: '' });
+  if (sameExceptBuiltAt) {
+    const verification = verifyRelease(root, { version: packageManifest.version });
+    if (!verification.matches) {
+      throw new Error(`release manifest verification failed: ${JSON.stringify(verification.checks)}`);
+    }
+    return { path, manifest: existing, verification, unchanged: true };
+  }
   writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   const verification = verifyRelease(root, { version: packageManifest.version });
   if (!verification.matches) {
     throw new Error(`release manifest verification failed after writing: ${JSON.stringify(verification.checks)}`);
   }
-  return { path, manifest, verification };
+  return { path, manifest, verification, unchanged: false };
 }
 
 /* -------------------------------------------------------------------------- */

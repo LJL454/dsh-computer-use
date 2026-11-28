@@ -59,13 +59,22 @@ export function scopeResolution() {
  *
  * `tools.get` 会把这份组合里不存在的名字过滤掉，所以这里可以列全。
  * 浏览器两个工具走同一道会话门（§14）：把浏览器交给模型，和把鼠标交给它是同一量级的步骤。
+ *
+ * 方案 v2 §4.3：`computer_observe` 与 `computer_browser` 在执行时同样只认这个会话的 电脑操作 授权
+ * （`requireGrant`），所以关着的时候它们的 schema 和上面那串一样是纯开销，一起摘。`computer_help`
+ * 不列——工具全被摘掉时，帮助本身还得能回答"为什么这里一个工具都没有"。
+ *
+ * **摘 schema 不是授权**：门禁在执行时（`requireGrant` / 确认 / 租约），隐藏只省这一个会话的
+ * schema 字节；名单短一点、长一点都不改变"能不能调"，只改变"看不看得见"。
  */
 export const HIDEABLE_TOOL_NAMES = [
   'computer_screenshot', 'computer_actions', 'computer_click', 'computer_drag',
   'computer_scroll', 'computer_type', 'computer_key', 'computer_windows', 'computer_ui',
   'computer_ui_action', 'computer_clipboard', 'computer_paste', 'computer_launch',
   'computer_stop',
+  'computer_observe', 'computer_browser',
   'browser_state', 'browser_actions',
+  'computer_app_session',
 ];
 
 /**
@@ -95,10 +104,10 @@ function liftRestriction(disposable) {
  *   解析到的那份；传 `null` 表示**明确没有**解析器，用于逼出兼容分支；传函数则用它。测试靠这个
  *   开关，在不依赖真实宿主包解析结果的前提下钉住"第二个参数是 scope key"这条契约。
  */
-export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDisposed, scopeOf: scopeOfOption }) {
+export function createSchemaVisibility({ enabled, isEnabled, isAgentAuthorized = agent => isEnabled(agent?.session?.id), deniedToolsForAgent, logger, onSessionDisposed, scopeOf: scopeOfOption }) {
   /** 解析作用域 key 的实现：`undefined` 取宿主那份，`null` 表示没有，函数则原样使用。 */
   const resolveScope = scopeOfOption === undefined ? hostScopeOf : scopeOfOption;
-  /** sessionKey -> `agent.ctx.tools.restrict()` 返回的 disposable（**函数**，见 {@link release}）。 */
+  /** sessionKey -> `{ disposable, rawKey, allHidden }`（`disposable` 是 `agent.ctx.tools.restrict()` 返回的函数）。 */
   const hidden = new Map();
   /** sessionKey -> 活着的 agent，好让芯片开关能触到正确的 scope。 */
   const liveAgents = new Map();
@@ -116,9 +125,10 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
    *     让工具层按它自己的"无作用域"语义回答，而不是塞一个假 key；
    *   * 解析器不可用或抛错 —— 退回旧的调用形态，保持兼容。
    * @param agent - 被问的 agent。
-   * @returns {@link HIDEABLE_TOOL_NAMES} 中在这里能解析到的那些。
+   * @param candidates - 要检查的工具名清单；默认 {@link HIDEABLE_TOOL_NAMES}。
+   * @returns 候选清单中在这里能解析到的那些。
    */
-  function visibleOwnToolNames(agent) {
+  function visibleOwnToolNames(agent, candidates = HIDEABLE_TOOL_NAMES) {
     const tools = agent?.ctx?.tools;
     if (tools === undefined || typeof tools.get !== 'function') return [];
     let scope = agent.ctx;
@@ -131,7 +141,7 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
       }
     }
     const names = [];
-    for (const name of HIDEABLE_TOOL_NAMES) {
+    for (const name of candidates) {
       try {
         if (tools.get(name, scope) !== undefined) names.push(name);
       } catch {
@@ -142,10 +152,10 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
   }
 
   /**
-   * 让一个 agent 的工具可见性对齐它会话当前的授权。
+   * 让一个 agent 的工具可见性对齐它会话当前的授权与执行模式。
    *
-   * 幂等：agent 创建时、每次芯片开关、以及每个工具调用里的授权检查都会调它，所以一个早于本插件
-   * 监听器存在的会话，也会在它下一次调用时收敛。
+   * 幂等：agent 创建时、每次芯片开关、模式切换、以及每个工具调用里的授权检查都会调它，所以一个早于
+   * 本插件监听器存在的会话，也会在它下一次调用时收敛。
    * @param agent - 要同步的活 agent。
    * @returns 应用后的状态（'advertised' / 'visible' / 'hidden'）。
    */
@@ -160,27 +170,63 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
     if (!enabled) return 'advertised';
     const key = sessionKey(agent?.session?.id);
     const restricted = hidden.get(key);
-    if (isEnabled(agent?.session?.id)) {
+    const authorized = isAgentAuthorized(agent);
+    let wanted = null;
+    let allHidden = false;
+    let rawKey = '';
+    if (!authorized) {
+      allHidden = true;
+      wanted = HIDEABLE_TOOL_NAMES;
+      rawKey = '__ALL__';
+    } else if (typeof deniedToolsForAgent === 'function') {
+      const list = deniedToolsForAgent(agent);
+      const unique = Array.isArray(list) ? [...new Set(list.filter((n) => typeof n === 'string' && n !== ''))].sort() : [];
+      if (unique.length > 0) {
+        wanted = unique;
+        rawKey = unique.join('\0');
+      }
+    }
+
+    if (rawKey === '') {
       if (restricted !== undefined) {
         try {
-          liftRestriction(restricted);
+          liftRestriction(restricted.disposable);
         } catch (error) {
           logger?.warn?.('computer-use: releasing the tool restriction failed: %s', String(error));
         }
         hidden.delete(key);
-        state.set(key, 'visible');
       }
+      state.set(key, 'visible');
       return 'visible';
     }
-    if (restricted !== undefined) return 'hidden';
-    const names = visibleOwnToolNames(agent);
-    if (names.length === 0) return 'visible';
+    if (restricted !== undefined && restricted.rawKey === rawKey) {
+      return restricted.allHidden ? 'hidden' : 'visible';
+    }
+    // 限制集合变了（例如关→主桌面、主桌面↔后台、主桌面→关）：必须先摘掉旧限制再重新枚举，
+    // 否则旧限制会把仍需受控的工具从 `tools.get()` 里遮掉。
+    if (restricted !== undefined) {
+      try {
+        liftRestriction(restricted.disposable);
+      } catch (error) {
+        logger?.warn?.('computer-use: releasing the previous tool restriction failed: %s', String(error));
+      }
+      hidden.delete(key);
+    }
+    const names = visibleOwnToolNames(agent, wanted);
+    if (names.length === 0) {
+      state.set(key, 'visible');
+      return 'visible';
+    }
     try {
       const disposable = agent.ctx.tools.restrict({ deny: names });
-      hidden.set(key, disposable);
-      state.set(key, 'hidden');
-      logger?.info?.('computer-use: session %s hides %d tool schema(s) while 电脑操作 is off', key, names.length);
-      return 'hidden';
+      hidden.set(key, { disposable, rawKey, allHidden });
+      state.set(key, allHidden ? 'hidden' : 'visible');
+      if (allHidden) {
+        logger?.info?.('computer-use: session %s hides %d tool schema(s) while 电脑操作 is off', key, names.length);
+      } else {
+        logger?.info?.('computer-use: session %s hides mode-inapplicable tool schema(s): %s', key, names.join(', '));
+      }
+      return allHidden ? 'hidden' : 'visible';
     } catch (error) {
       // 没有带作用域的 tools 服务、或某个名字被它拒绝，都不该把能力本身弄坏：
       // 工具保持"可见但被拒"。
@@ -240,7 +286,7 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
     const restricted = hidden.get(key);
     if (restricted === undefined) return;
     try {
-      liftRestriction(restricted);
+      liftRestriction(restricted.disposable);
     } catch (error) {
       logger?.warn?.('computer-use: releasing the tool restriction failed: %s', String(error));
     }
@@ -272,7 +318,7 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
 
   /** 控制块要的那一格：'hidden' / 'visible'（配置关掉时为 'advertised-by-config'）。 */
   function toolSchemaState(key) {
-    return enabled ? (hidden.has(key) ? 'hidden' : 'visible') : 'advertised-by-config';
+    return enabled ? (hidden.get(key)?.allHidden === true ? 'hidden' : 'visible') : 'advertised-by-config';
   }
 
   return {
@@ -280,6 +326,12 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
     // （漏掉它时两条 `if` 都会跳过，于是**根本没有接线**，而这个失败只在行为断言里才看得见）。
     enabled,
     sync,
+    syncAll(keys = liveAgents.keys()) {
+      for (const key of keys) {
+        const agent = liveAgents.get(key);
+        if (agent) sync(agent);
+      }
+    },
     activate,
     deactivate,
     release,
@@ -291,7 +343,7 @@ export function createSchemaVisibility({ enabled, isEnabled, logger, onSessionDi
     visibleOwnToolNames,
     /** 现在有多少个活 agent 登记在案：0 表示"点亮芯片"只能靠就地释放这条兜底路。 */
     liveAgentCount: () => liveAgents.size,
-    /** 现在有多少个会话的工具 schema 正被摘掉：关着的时候它等于"开着电脑操作的会话数的反面"。 */
-    restrictedCount: () => hidden.size,
+    /** 现在有多少个会话的工具 schema 正被整族摘掉：关着的时候它等于"开着电脑操作的会话数的反面"。 */
+    restrictedCount: () => [...hidden.values()].filter((entry) => entry.allHidden === true).length,
   };
 }

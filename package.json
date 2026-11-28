@@ -1,10 +1,23 @@
 {
   "name": "@local/dsh-computer-use",
-  "version": "1.50.1",
+  "version": "3.1.0",
   "license": "MIT",
   "author": "LJL454 <134773405+LJL454@users.noreply.github.com>",
   "type": "module",
-  "description": "电脑操作 (computer use) capability for DeepSeek Harness: screenshot, mouse, keyboard, clipboard, app launch, window and UI Automation tools, batched actions, coded failures, plus a 电脑操作 toggle chip in the composer tool row.",
+  "icon": "./icon.svg",
+  "description": "DeepSeek Harness 电脑操作插件，支持后台浏览器与独立子会话应用、截图、键鼠、剪贴板和 UI 自动化。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LJL454/dsh-computer-use.git"
+  },
+  "homepage": "https://ljl454.github.io/dsh-computer-use/",
+  "bugs": {
+    "url": "https://github.com/LJL454/dsh-computer-use/issues"
+  },
+  "scripts": {
+    "build:market": "node scripts/build-market.mjs",
+    "validate:market": "node market/validate.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -25,7 +38,7 @@
     },
     "manifestVersion": 1,
     "compatibility": {
-      "dsh": ">=0.2.1-rc.2 <0.3.0",
+      "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0",
       "node": ">=20",
       "systems": [
         "win32"
@@ -36,7 +49,8 @@
       "dshReleases": {
         "0.2.1-rc.1": "unknown",
         "0.2.1-rc.2": "compatible",
-        "0.2.1-rc.3": "compatible"
+        "0.2.1-rc.3": "compatible",
+        "0.2.2-rc.5": "compatible"
       },
       "dshOperations": {
         "0.2.1-rc.2": {
@@ -50,6 +64,12 @@
           "start": "passed",
           "uninstall": "unknown",
           "rollback": "unknown"
+        },
+        "0.2.2-rc.5": {
+          "install": "unknown",
+          "start": "passed",
+          "uninstall": "unknown",
+          "rollback": "unknown"
         }
       }
     }
@@ -57,79 +77,55 @@
   "files": [
     "index.js",
     "client.js",
+    "client.animation-settings.js",
+    "client.pet-settings.js",
+    "client.blessing-card.js",
     "doctor.mjs",
     "setup.mjs",
+    "package.json",
+    "icon.svg",
+    "cordis.patch.yml",
     "release-manifest.json",
     "README.md",
     "INSTALL.md",
     "VERIFICATION.md",
-    "CHANGELOG.md",
+    "LICENSE",
+    "install-and-repair.cmd",
+    "fix-profile-links.cmd",
+    "tools/fix-profile-links.ps1",
     "backend",
     "browser",
     "internal",
-    "presets",
-    "cordis.patch.yml",
-    "live-tool-test.mjs",
-    "schema-test.mjs",
-    "host-contract-test.mjs",
-    "security-block-test.mjs",
-    "degraded-bootstrap-test.mjs",
-    "migration-drill-test.mjs",
-    "harness-test.mjs",
-    "client-smoke.mjs",
-    "lifecycle-test.mjs",
-    "task-eval.mjs",
-    "pacing-test.mjs",
-    "stability-probe.mjs",
-    "wait-and-capture-test.mjs",
-    "coordinate-contract-test.mjs",
-    "host-runtime-test.mjs",
-    "browser-connection-test.mjs",
-    "deadline-test.mjs",
-    "batch-progress-test.mjs",
-    "managed-find-test.mjs",
-    "stop-report-test.mjs",
-    "attachment-state-test.mjs",
-    "build-cache-test.mjs",
-    "traversal-budget-test.mjs",
-    "com-scope-test.mjs",
-    "lease-test.mjs",
-    "token-guard-test.mjs",
-    "test-schema-visibility.mjs",
-    "merge-mount-test.mjs",
-    "app-candidates-test.mjs",
-    "compile-check.ps1",
-    "fix-profile-links.cmd",
-    "install-and-repair.cmd",
-    "engine-ab.mjs",
-    "real-tools-probe.mjs",
-    "bench.mjs",
-    "probe.mjs",
-    "probe-uia.mjs",
-    "probe-launch.mjs",
-    "probe-text.mjs",
-    "diag-*.mjs",
-    "uia-diag.mjs",
-    "survey-uia.mjs",
-    "capture-format-probe.ps1",
-    "cleanup-test-windows.mjs",
-    "tests",
-    "tools",
     "interaction",
-    "assets",
+    "assets/character",
+    "assets/pet",
+    "assets/blessings",
     "native/indicator-helper/build/dsh-interaction-indicator.exe",
-    "startup-performance-test.mjs",
-    "call-cadence-test.mjs",
-    "native-backend-test.mjs",
-    "native/worker/*.cs",
-    "native/worker/build.mjs",
-    "native/worker/README.md",
-    "native/worker/migration-coverage.json",
-    "native/worker/build-info.json"
+    "presets",
+    "docs/application-policy.md",
+    "docs/diagnostics-and-evidence.md",
+    "docs/errors.generated.md",
+    "docs/compatibility.generated.md",
+    "native/session-probe/build/session-probe.exe",
+    "native/private-desktop/PrivateApp.cs",
+    "native/private-desktop/SidebarWindow.cs",
+    "native/private-desktop/build.ps1",
+    "native/private-desktop/build/private-app.exe",
+    "native/guest-agent/build/guest-agent.exe",
+    "native/guest-agent/idle_editor.py",
+    "native/runex-helper/build/runex-helper.exe",
+    "native/parent-state/build/parent-state.exe",
+    "native/child-session-connector/build/MSTSCLib.dll",
+    "native/child-session-connector/build/child-session-connector.exe",
+    "native/child-session-connector/build/ChildSessionSignIn.exe",
+    "native/app-viewer/build/app-viewer.exe",
+    "native/app-streamer/Program.cs",
+    "native/app-streamer/build.mjs",
+    "native/app-streamer/build/app-streamer.exe"
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.1-rc.2 <0.3.0"
+    "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-scope": ">=0.2.1-rc.2 <0.3.0",

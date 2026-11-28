@@ -4,12 +4,13 @@
 # dependency of the profile (and listed in its dsh.profile.bundles) for this file
 # to be read at all.
 #
-# 本 bundle 承载核心的三件事（原先分属三个插件包，现已合并到 @local/dsh-computer-use）：
+# 本 bundle 承载两件事（原先分属三个插件包，token-guard 已于 2.91.0 移除）：
 #   * 电脑操作 —— `computer_*` 系列工具，仍由会话开关「电脑操作」控制；
-#   * token-guard —— 把过长的工具返回压成结构化摘要（原 @local/dsh-token-guard），
-#     由下面的 config.tokenGuard 控制；
 #   * app-launch —— 用干净环境启动 GUI 应用（原 @local/dsh-app-launch），
 #     由下面的 config.appLaunch 控制。
+#
+# token-guard（把 pwsh 等长输出压成结构化摘要的旧 part）已整段删除：shell 的返回交回宿主的
+# 截断路径，本插件只负责自己的结果预算。旧配置里的 config.tokenGuard 会被忽略并给出一条迁移提示。
 #
 # 三个任务预设（task-desktop / task-analysis / task-document）自 1.40.0 起拆到
 # presets/cordis.patch.yml，需要时把插件根下的 presets/ 作为独立 bundle 安装。
@@ -44,24 +45,9 @@
           edgeBreathing: true
           reducedMotion: false
 
-        # ── 原 @local/dsh-token-guard 的配置（键名不变，便于与历史指标对照） ──
-        tokenGuard:
-          enabled: true
-          # 只压这两类结果：shell 输出。桌面/图像结果刻意不动（见 docs/01 §3.5）。
-          tools:
-            - pwsh
-          # 普通成功输出预算（6.txt 三-2：约 300–800 token）
-          normalMaxTokens: 800
-          # 排障输出预算（6.txt 三-2：优先控制在 2,000 token 内）
-          troubleshootingMaxTokens: 2000
-          # 带图的返回保持原样，避免干扰图像缓存实验
-          skipImageResults: true
-          # 完整输出必须可追溯：优先写 spill，缺失时写本地文件
-          keepFullOutput: true
-          fullOutputDir: ''
-          # 每次压缩追加一行指标，供配对测试读取
-          metrics: true
-          metricsPath: ''
+        # ── 原 @local/dsh-token-guard 的配置：已随该 part 一并移除（2.91.0） ──
+        # 这个键不再被读取；保留它不会改变任何行为，也不会再把 pwsh/shell 的返回改写成摘要。
+        # 需要长输出时由宿主自己的截断/落盘负责，本插件只做电脑操作结果自己的预算。
 
         # ── 原 @local/dsh-app-launch 的配置（键名不变） ──
         appLaunch:

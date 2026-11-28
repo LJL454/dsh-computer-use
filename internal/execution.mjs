@@ -114,7 +114,7 @@ export function createExecutionRegistry() {
   /**
    * 中止**所有**会话的在飞调用（物理 Esc 的紧急停止用）。
    *
-   * 与会话级的 bort 不同，这条不挑会话：用户按下 Esc 时面对的是"此刻正在动桌面的那件事"，
+   * 与会话级的 `abort` 不同，这条不挑会话：用户按下 Esc 时面对的是"此刻正在动桌面的那件事"，
    * 而不确定它属于哪个会话。返回被中止的数量，调用方据此报告"影响了几次调用"。
    * @param reason - 记在被中止调用上的原因。
    * @returns 被中止的调用数。
@@ -159,7 +159,7 @@ export function createExecutionRegistry() {
     const budgetMs = Number.isFinite(requested) && requested > 0 ? requested : 60_000;
     const label = String(options?.label ?? 'the browser call');
     const timer = setTimeout(() => {
-      controller.abort(new Error(`${label} exceeded its ${budgetMs} ms deadline`));
+      controller.abort(Object.assign(new Error(`${label} exceeded its ${budgetMs} ms deadline`), { code: 'DEADLINE_EXCEEDED' }));
     }, budgetMs);
     if (typeof timer.unref === 'function') timer.unref();
     const signal = combineSignals(exec?.signal, controller.signal);

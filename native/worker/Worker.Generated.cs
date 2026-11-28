@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 namespace DshWorker {
 partial class Program {
@@ -348,11 +348,10 @@ s.Functions[@"Do-FrameAttach"]=new Fn(s,F_Do_FrameAttach_1604);
 s.Functions[@"Do-FrameProject"]=new Fn(s,F_Do_FrameProject_1608);
 s.Set(@"handler",R.Map(new object[]{@"ping",new Fn(s,Block_1613),@"screenshot",new Fn(s,Block_1615),@"batch",new Fn(s,Block_1617),@"cursor",new Fn(s,Block_1618),@"click",new Fn(s,Block_1619),@"wait",new Fn(s,Block_1620),@"wait_for",new Fn(s,Block_1621),@"drag",new Fn(s,Block_1622),@"scroll",new Fn(s,Block_1623),@"type",new Fn(s,Block_1624),@"key",new Fn(s,Block_1625),@"clipboard",new Fn(s,Block_1626),@"paste",new Fn(s,Block_1627),@"launch",new Fn(s,Block_1628),@"release",new Fn(s,Block_1629),@"digest",new Fn(s,Block_1630),@"windows",new Fn(s,Block_1631),@"focus",new Fn(s,Block_1632),@"uireset",new Fn(s,Block_1633),@"uitree",new Fn(s,Block_1634),@"uiact",new Fn(s,Block_1635),@"health",new Fn(s,Block_1636),@"pacing",new Fn(s,Block_1637),@"prune",new Fn(s,Block_1638),@"delta",new Fn(s,Block_1639),@"frameproject",new Fn(s,Block_1640),@"frameattach",new Fn(s,Block_1641),@"shutdown",new Fn(s,Block_1642)}));}
 static object F_Test_CancelRequested_3(Scope s,Args a){var o=new List<object>();
-try{if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"script:CancelFile"),@""))){throw new ReturnFlow(s.Get(@"false"));}
-try{throw new ReturnFlow(R.Call(s,@"Test-Path",new Args(new object[]{new Named(@"LiteralPath",R.Switch),s.Get(@"script:CancelFile")}),null));}catch(Exception error4) when (!(error4 is Flow)){s.Set("_",R.Map(new object[]{"Exception",error4}));throw new ReturnFlow(s.Get(@"false"));}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
+ try{throw new ReturnFlow(RequestCancellation.CancelFileNames(RequestContext.Current));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object F_Clear_CancelRequest_5(Scope s,Args a){var o=new List<object>();
-try{if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"script:CancelFile"),@""))){throw new ReturnFlow(null);}
-try{if(R.Bool(R.Call(s,@"Test-Path",new Args(new object[]{new Named(@"LiteralPath",R.Switch),s.Get(@"script:CancelFile")}),null))){R.Emit(o,R.Call(s,@"Remove-Item",new Args(new object[]{new Named(@"LiteralPath",R.Switch),s.Get(@"script:CancelFile"),new Named(@"Force",R.Switch),new Named(@"ErrorAction",R.Switch),@"SilentlyContinue"}),null));}}catch(Exception error6) when (!(error6 is Flow)){s.Set("_",R.Map(new object[]{"Exception",error6}));}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
+ try{if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"script:CancelFile"),@""))){throw new ReturnFlow(null);}
+ RequestCancellation.ClearCancelFileFor(RequestContext.Current);}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object F_Assert_NotCancelled_7(Scope s,Args a){var o=new List<object>();s.Set(@"where",R.Bind(a,0,@"where",()=>null,@"string"));
 try{if(R.Bool(R.Call(s,@"Test-CancelRequested",new Args(new object[]{}),null))){throw R.Error((""+@"[CANCELED] the caller cancelled this request ("+R.Str(s.Get(@"where"))+@"). No further input was sent to the desktop; anything this command was holding down is released before this error leaves the worker."));}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object F_Set_DeadlineAt_8(Scope s,Args a){var o=new List<object>();s.Set(@"atMs",R.Bind(a,0,@"atMs",()=>null,@"int64"));
@@ -384,13 +383,13 @@ try{s.Set(@"delivery",R.Call(s,@"Test-InputDelivery",new Args(new object[]{s.Get
 if(R.Bool(R.Member(s.Get(@"delivery"),@"complete"))){throw new ReturnFlow(s.Get(@"delivery"));}
 if(R.Bool(R.Binary(s,@"Ieq",(""+R.Str(R.Capture((o15) => {R.Emit(o15,R.Member(s.Get(@"delivery"),@"state"));}))),@"none"))){throw R.Error((""+R.Str(R.Capture((o16) => {R.Emit(o16,R.Member(s.Get(@"delivery"),@"note"));}))));}
 throw R.Error((""+@"[PARTIAL_INPUT] "+R.Str(R.Capture((o17) => {R.Emit(o17,R.Member(s.Get(@"delivery"),@"note"));}))+@" ("+R.Str(s.Get(@"where"))+@"; action_sent=true, outcome=unknown). Do not repeat this step as it stands: some of it is already in the application, so observe the desktop (computer_screenshot or computer_ui) and decide from what is actually there."));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object F_Wait_Cancellable_18(Scope s,Args a){var o=new List<object>();s.Set(@"ms",R.Bind(a,0,@"ms",()=>null,@"int"));
-s.Set(@"sliceMs",R.Bind(a,1,@"sliceMs",()=>100,@"int"));
-try{s.Set(@"remaining",R.Invoke(R.Type(@"Math"),@"Max",new object[]{0,s.Get(@"ms")}));
-while(R.Bool(R.Binary(s,@"Igt",s.Get(@"remaining"),0))){try{R.Emit(o,R.Call(s,@"Assert-NotCancelled",new Args(new object[]{(""+@"during a "+R.Str(R.Capture((o19) => {R.Emit(o19,s.Get(@"ms"));}))+@" ms wait")}),null));
-s.Set(@"slice",R.Invoke(R.Type(@"Math"),@"Min",new object[]{s.Get(@"sliceMs"),s.Get(@"remaining")}));
-R.Emit(o,R.Call(s,@"Start-Sleep",new Args(new object[]{new Named(@"Milliseconds",R.Switch),s.Get(@"slice")}),null));
-s.Set(@"remaining",R.Binary(s,@"Minus",s.Get(@"remaining"),s.Get(@"slice")));}catch(ContinueFlow){}catch(BreakFlow){break;}}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
+static object F_Wait_Cancellable_18(Scope s,Args a){
+ int ms=Math.Max(0,Convert.ToInt32(R.Bind(a,0,"ms",()=>0,"int")));
+ int slice=Math.Max(1,Convert.ToInt32(R.Bind(a,1,"sliceMs",()=>10,"int")));
+ var watch=System.Diagnostics.Stopwatch.StartNew();
+ while(watch.ElapsedMilliseconds<ms){R.Call(s,"Assert-NotCancelled",new Args(new object[]{"during a cancellable wait"}),null);System.Threading.Thread.Sleep((int)Math.Min(slice,Math.Max(1,ms-watch.ElapsedMilliseconds)));}
+ return null;
+}
 static object F_Get_PacingEnvInt_26(Scope s,Args a){var o=new List<object>();s.Set(@"name",R.Bind(a,0,@"name",()=>null,@"string"));
 s.Set(@"fallback",R.Bind(a,1,@"fallback",()=>null,@"int"));
 s.Set(@"minimum",R.Bind(a,2,@"minimum",()=>null,@"int"));
@@ -670,18 +669,21 @@ s.Set(@"full",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Bitm
 try{s.Set(@"g",R.Invoke(R.Type(@"System.Drawing.Graphics"),@"FromImage",new object[]{s.Get(@"full")}));
 try{R.Emit(o,R.Invoke(s.Get(@"g"),@"CopyFromScreen",new object[]{s.Get(@"x"),s.Get(@"y"),0,0,R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Size",new object[]{s.Get(@"w"),s.Get(@"h")}}),null),R.Member(R.Type(@"System.Drawing.CopyPixelOperation"),@"SourceCopy")}));}finally{R.Emit(o,R.Invoke(s.Get(@"g"),@"Dispose",new object[]{}));}
 throw new ReturnFlow(R.Call(s,@"Get-BitmapDigestScaled",new Args(new object[]{s.Get(@"full"),s.Get(@"maxSide")}),null));}finally{R.Emit(o,R.Invoke(s.Get(@"full"),@"Dispose",new object[]{}));}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object F_Get_WindowDigest_94(Scope s,Args a){var o=new List<object>();s.Set(@"hwnd",R.Bind(a,0,@"hwnd",()=>null,@"IntPtr"));
-s.Set(@"maxSide",R.Bind(a,1,@"maxSide",()=>null,@"int"));
-try{s.Set(@"rect",R.Call(s,@"Get-WindowRectInfo",new Args(new object[]{s.Get(@"hwnd")}),null));
-if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"null"),s.Get(@"rect")))){throw new ReturnFlow(@"");}
-if(R.Bool(R.Binary(s,@"Igt",R.Binary(s,@"Multiply",R.Member(s.Get(@"rect"),@"width"),R.Member(s.Get(@"rect"),@"height")),s.Get(@"MAX_CAPTURE_PIXELS")))){throw new ReturnFlow(@"");}
-s.Set(@"bmp",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Bitmap",new object[]{R.Member(s.Get(@"rect"),@"width"),R.Member(s.Get(@"rect"),@"height"),R.Member(R.Type(@"System.Drawing.Imaging.PixelFormat"),@"Format32bppArgb")}}),null));
-try{s.Set(@"g",R.Invoke(R.Type(@"System.Drawing.Graphics"),@"FromImage",new object[]{s.Get(@"bmp")}));
-try{s.Set(@"hdc",R.Invoke(s.Get(@"g"),@"GetHdc",new object[]{}));
-s.Set(@"drew",s.Get(@"false"));
-try{s.Set(@"drew",R.Invoke(R.Type(@"DshNative"),@"PrintWindow",new object[]{s.Get(@"hwnd"),s.Get(@"hdc"),2}));}finally{R.Emit(o,R.Invoke(s.Get(@"g"),@"ReleaseHdc",new object[]{s.Get(@"hdc")}));}
-if(R.Bool(R.Unary(@"Not",s.Get(@"drew")))){throw new ReturnFlow(@"");}}finally{R.Emit(o,R.Invoke(s.Get(@"g"),@"Dispose",new object[]{}));}
-throw new ReturnFlow(R.Call(s,@"Get-BitmapDigestScaled",new Args(new object[]{s.Get(@"bmp"),s.Get(@"maxSide")}),null));}finally{R.Emit(o,R.Invoke(s.Get(@"bmp"),@"Dispose",new object[]{}));}}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
+static object F_Get_WindowDigest_94(Scope s, Args a)
+{
+    var hwnd = (IntPtr)R.Bind(a, 0, @"hwnd", () => null, @"IntPtr");
+    var maxSide = R.Bind(a, 1, @"maxSide", () => null, @"int");
+    if (!DshNative.WindowBounds(hwnd, out var bounds)) return "";
+    int width = bounds.Right - bounds.Left;
+    int height = bounds.Bottom - bounds.Top;
+    int maxPixels = Convert.ToInt32(s.Get(@"MAX_CAPTURE_PIXELS"));
+    if (width <= 0 || height <= 0 || (long)width * height > maxPixels) return "";
+    using (var bitmap = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+    {
+        if (!DshNative.CaptureWindowToBitmap(hwnd, bitmap, bounds, maxPixels)) return "";
+        return R.Call(s, @"Get-BitmapDigestScaled", new Args(new object[] { bitmap, maxSide }), null);
+    }
+}
 static object F_Get_ForegroundRect_95(Scope s,Args a){var o=new List<object>();
 try{s.Set(@"fg",R.Invoke(R.Type(@"DshNative"),@"GetForegroundWindow",new object[]{}));
 s.Set(@"r",s.Get(@"null"));
@@ -775,18 +777,19 @@ if(R.Bool(R.Binary(s,@"Igt",s.Get(@"lum"),s.Get(@"maxLum")))){s.Set(@"maxLum",s.
 throw new ReturnFlow(R.Binary(s,@"Igt",R.Binary(s,@"Minus",s.Get(@"maxLum"),s.Get(@"minLum")),8));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object Block_125(Scope s,Args a){var o=new List<object>();
 try{R.Emit(o,R.Binary(s,@"Ieq",R.Member(s.Get(@"_"),@"MimeType"),@"image/jpeg"));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object F_Save_BitmapToFile_124(Scope s,Args a){var o=new List<object>();s.Set(@"bmp",R.Bind(a,0,@"bmp",()=>null,@"object"));
-s.Set(@"path",R.Bind(a,1,@"path",()=>null,@"string"));
-s.Set(@"format",R.Bind(a,2,@"format",()=>null,@"string"));
-s.Set(@"quality",R.Bind(a,3,@"quality",()=>null,@"int"));
-try{if(R.Bool((R.Bool(R.Binary(s,@"Ieq",s.Get(@"format"),@"jpeg")) || R.Bool(R.Binary(s,@"Ieq",s.Get(@"format"),@"jpg"))))){if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"null"),s.Get(@"script:JpegCodec")))){s.Set(@"script:JpegCodec",R.Call(s,@"Select-Object",new Args(new object[]{new Named(@"First",R.Switch),1}),R.Call(s,@"Where-Object",new Args(new object[]{new Fn(s,Block_125)}),R.Invoke(R.Type(@"System.Drawing.Imaging.ImageCodecInfo"),@"GetImageEncoders",new object[]{}))));}
-s.Set(@"q",R.Invoke(R.Type(@"Math"),@"Max",new object[]{1,R.Invoke(R.Type(@"Math"),@"Min",new object[]{100,s.Get(@"quality")})}));
-s.Set(@"ps",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Imaging.EncoderParameters",1}),null));
-R.SetIndex(R.Member(s.Get(@"ps"),@"Param"),0,R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Imaging.EncoderParameter",new object[]{R.Member(R.Type(@"System.Drawing.Imaging.Encoder"),@"Quality"),R.Cast(@"int64",s.Get(@"q"))}}),null));
-try{R.Emit(o,R.Invoke(s.Get(@"bmp"),@"Save",new object[]{s.Get(@"path"),s.Get(@"script:JpegCodec"),s.Get(@"ps")}));}finally{R.Emit(o,R.Invoke(s.Get(@"ps"),@"Dispose",new object[]{}));}
-throw new ReturnFlow(null);}
-R.Emit(o,R.Invoke(s.Get(@"bmp"),@"Save",new object[]{s.Get(@"path"),R.Member(R.Type(@"System.Drawing.Imaging.ImageFormat"),@"Png")}));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object Block_127(Scope s,Args a){var o=new List<object>();s.Set(@"hwnd",R.Bind(a,0,@"hwnd",()=>null,@"object"));
+static object F_Save_BitmapToFile_124(Scope s,Args a){
+ // C3 section 6.5: the request goes in and the result comes back explicitly. This function no longer
+ // reads ImageFiles' process-wide Last* fields - two concurrent requests overwrite each other there,
+ // and all this caller needs is the encoding it just produced. Without a 5th argument it falls back to
+ // the executing thread's Current, which is that same request on that thread.
+ var request=a.At(4) as ImageRequest;
+ var result=ImageFiles.SaveFrame((System.Drawing.Bitmap)a.At(0),R.Str(a.At(1)),R.Str(a.At(2)),Convert.ToInt32(a.At(3)),request);
+ if(result!=null && s.Parent != null && s.Parent.Get("encodedWidth") != null){
+  s.Parent.Set("encodedWidth",result.Width);s.Parent.Set("encodedHeight",result.Height);
+  var source=Convert.ToDouble(s.Parent.Get("sourceW")); if(source>0){s.Parent.Set("scale",result.Width/source);s.Parent.Set("effectiveScale",result.Width/source);}
+ }
+ return result;
+}static object Block_127(Scope s,Args a){var o=new List<object>();s.Set(@"hwnd",R.Bind(a,0,@"hwnd",()=>null,@"object"));
 s.Set(@"param",R.Bind(a,1,@"param",()=>null,@"object"));
 try{if(R.Bool(R.Binary(s,@"Ine",s.Get(@"hwnd"),R.Member(R.Type(@"IntPtr"),@"Zero")))){R.Emit(o,R.Invoke(s.Get(@"list"),@"Add",new object[]{R.Cast(@"int64",s.Get(@"hwnd"))}));}
 throw new ReturnFlow(s.Get(@"true"));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
@@ -963,58 +966,27 @@ if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"null"),s.Get(@"stamp")))){s.Set(@"stability"
 if(R.Bool(R.Binary(s,@"Ine",(""+R.Str(R.Capture((o197) => {R.Emit(o197,R.Member(s.Get(@"stamp"),@"what"));}))),@""))){s.Set(@"note",(""+@"the last write ("+R.Str(R.Capture((o198) => {R.Emit(o198,R.Member(s.Get(@"stamp"),@"what"));}))+@")"));}
 s.Set(@"note",(""+R.Str(s.Get(@"note"))+@" went to hwnd "+R.Str(R.Capture((o199) => {R.Emit(o199,R.Cast(@"int64",R.Member(s.Get(@"stamp"),@"hwnd")));}))+@", not to the hwnd "+R.Str(R.Capture((o200) => {R.Emit(o200,R.Cast(@"int64",s.Get(@"windowHwnd")));}))+@" this capture is of, so waiting for this window to stop changing says nothing about that action"));
 s.Set(@"stability",R.Call(s,@"New-StabilityResult",new Args(new object[]{@"other-target",s.Get(@"stabilityTarget"),R.Member(s.Get(@"budget"),@"ceilingMs"),R.Member(s.Get(@"budget"),@"resolvedBy"),s.Get(@"note")}),null));}else{s.Set(@"stability",R.Call(s,@"Wait-ForStable",new Args(new object[]{R.Member(s.Get(@"budget"),@"ceilingMs"),s.Get(@"stabilityTarget"),R.Member(s.Get(@"budget"),@"resolvedBy"),R.Member(s.Get(@"budget"),@"conflict")}),null));}
-s.Set(@"bmp",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Bitmap",new object[]{R.Member(s.Get(@"r"),@"width"),R.Member(s.Get(@"r"),@"height"),R.Member(R.Type(@"System.Drawing.Imaging.PixelFormat"),@"Format32bppArgb")}}),null));
-s.Set(@"out",s.Get(@"null"));
-s.Set(@"frameBmp",s.Get(@"null"));
-s.Set(@"encodedWidth",R.Cast(@"int",R.Member(s.Get(@"r"),@"width")));
-s.Set(@"encodedHeight",R.Cast(@"int",R.Member(s.Get(@"r"),@"height")));
-s.Set(@"surfaceDigest",@"");
-s.Set(@"verification",R.Call(s,@"New-Object",new Args(new object[]{@"System.Collections.Generic.List[string]"}),null));
-s.Set(@"hasContent",s.Get(@"null"));
-try{s.Set(@"g",R.Invoke(R.Type(@"System.Drawing.Graphics"),@"FromImage",new object[]{s.Get(@"bmp")}));
-try{if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"captureSource"),@"window"))){s.Set(@"hdc",R.Invoke(s.Get(@"g"),@"GetHdc",new object[]{}));
-s.Set(@"drew",s.Get(@"false"));
-try{s.Set(@"drew",R.Invoke(R.Type(@"DshNative"),@"PrintWindow",new object[]{s.Get(@"windowHwnd"),s.Get(@"hdc"),2}));}finally{R.Emit(o,R.Invoke(s.Get(@"g"),@"ReleaseHdc",new object[]{s.Get(@"hdc")}));}
-if(R.Bool(R.Unary(@"Not",s.Get(@"drew")))){R.Emit(o,R.Invoke(s.Get(@"verification"),@"Add",new object[]{@"PrintWindow reported failure"}));}
-s.Set(@"hasContent",R.Call(s,@"Test-BitmapHasContent",new Args(new object[]{s.Get(@"bmp")}),null));
-if(R.Bool(R.Unary(@"Not",s.Get(@"hasContent")))){R.Emit(o,R.Invoke(s.Get(@"verification"),@"Add",new object[]{@"the window rendered a uniform frame"}));
-R.Emit(o,R.Invoke(s.Get(@"g"),@"CopyFromScreen",new object[]{R.Member(s.Get(@"r"),@"x"),R.Member(s.Get(@"r"),@"y"),0,0,R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Size",new object[]{R.Member(s.Get(@"r"),@"width"),R.Member(s.Get(@"r"),@"height")}}),null),R.Member(R.Type(@"System.Drawing.CopyPixelOperation"),@"SourceCopy")}));
-s.Set(@"captureSource",@"screen");
-R.Emit(o,R.Invoke(s.Get(@"verification"),@"Add",new object[]{@"fell back to the screen, which shows whatever covers the window"}));}else{R.Emit(o,R.Invoke(s.Get(@"verification"),@"Add",new object[]{@"the window rendered its own pixels"}));}}else{R.Emit(o,R.Invoke(s.Get(@"g"),@"CopyFromScreen",new object[]{R.Member(s.Get(@"r"),@"x"),R.Member(s.Get(@"r"),@"y"),0,0,R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Size",new object[]{R.Member(s.Get(@"r"),@"width"),R.Member(s.Get(@"r"),@"height")}}),null),R.Member(R.Type(@"System.Drawing.CopyPixelOperation"),@"SourceCopy")}));
-s.Set(@"hasContent",R.Call(s,@"Test-BitmapHasContent",new Args(new object[]{s.Get(@"bmp")}),null));}}finally{R.Emit(o,R.Invoke(s.Get(@"g"),@"Dispose",new object[]{}));}
-s.Set(@"evidenceDigest",@"");
-if(R.Bool((R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"Arg"),@"evidenceRect"))) && R.Bool(R.Binary(s,@"Ieq",s.Get(@"captureSource"),@"screen"))))){s.Set(@"er",R.Member(s.Get(@"Arg"),@"evidenceRect"));
-s.Set(@"ex",R.Cast(@"int",R.Member(s.Get(@"er"),@"x")));
-s.Set(@"ey",R.Cast(@"int",R.Member(s.Get(@"er"),@"y")));
-s.Set(@"ew",R.Cast(@"int",R.Member(s.Get(@"er"),@"width")));
-s.Set(@"eh",R.Cast(@"int",R.Member(s.Get(@"er"),@"height")));
-s.Set(@"maxSide",320);
-if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"er"),@"maxSide")))){s.Set(@"maxSide",R.Cast(@"int",R.Member(s.Get(@"er"),@"maxSide")));}
-s.Set(@"inside",(R.Bool((R.Bool((R.Bool((R.Bool((R.Bool(R.Binary(s,@"Igt",s.Get(@"ew"),0)) && R.Bool(R.Binary(s,@"Igt",s.Get(@"eh"),0)))) && R.Bool(R.Binary(s,@"Ige",s.Get(@"ex"),R.Member(s.Get(@"r"),@"x"))))) && R.Bool(R.Binary(s,@"Ige",s.Get(@"ey"),R.Member(s.Get(@"r"),@"y"))))) && R.Bool(R.Binary(s,@"Ile",R.Binary(s,@"Plus",s.Get(@"ex"),s.Get(@"ew")),R.Binary(s,@"Plus",R.Member(s.Get(@"r"),@"x"),R.Member(s.Get(@"r"),@"width")))))) && R.Bool(R.Binary(s,@"Ile",R.Binary(s,@"Plus",s.Get(@"ey"),s.Get(@"eh")),R.Binary(s,@"Plus",R.Member(s.Get(@"r"),@"y"),R.Member(s.Get(@"r"),@"height"))))));
-if(R.Bool(s.Get(@"inside"))){s.Set(@"crop",s.Get(@"null"));
-try{s.Set(@"clip",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Rectangle",new object[]{R.Binary(s,@"Minus",s.Get(@"ex"),R.Member(s.Get(@"r"),@"x")),R.Binary(s,@"Minus",s.Get(@"ey"),R.Member(s.Get(@"r"),@"y")),s.Get(@"ew"),s.Get(@"eh")}}),null));
-s.Set(@"crop",R.Invoke(s.Get(@"bmp"),@"Clone",new object[]{s.Get(@"clip"),R.Member(R.Type(@"System.Drawing.Imaging.PixelFormat"),@"Format32bppArgb")}));
-s.Set(@"evidenceDigest",R.Call(s,@"Get-BitmapDigestScaled",new Args(new object[]{s.Get(@"crop"),s.Get(@"maxSide")}),null));}catch(Exception error201) when (!(error201 is Flow)){s.Set("_",R.Map(new object[]{"Exception",error201}));s.Set(@"evidenceDigest",@"");}finally{if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),s.Get(@"crop")))){R.Emit(o,R.Invoke(s.Get(@"crop"),@"Dispose",new object[]{}));}}}}
-try{s.Set(@"surfaceDigest",R.Call(s,@"Get-BitmapDigestScaled",new Args(new object[]{s.Get(@"bmp"),320}),null));}catch(Exception error202) when (!(error202 is Flow)){s.Set("_",R.Map(new object[]{"Exception",error202}));s.Set(@"surfaceDigest",@"");}
-s.Set(@"path",R.Cast(@"string",R.Member(s.Get(@"Arg"),@"path")));
-if(R.Bool(R.Invoke(R.Type(@"string"),@"IsNullOrWhiteSpace",new object[]{s.Get(@"path")}))){throw R.Error(@"screenshot requires a path");}
-s.Set(@"dir",R.Call(s,@"Split-Path",new Args(new object[]{new Named(@"Parent",R.Switch),s.Get(@"path")}),null));
-if(R.Bool((R.Bool(s.Get(@"dir")) && R.Bool(R.Unary(@"Not",R.Call(s,@"Test-Path",new Args(new object[]{new Named(@"LiteralPath",R.Switch),s.Get(@"dir")}),null)))))){R.Emit(o,R.Call(s,@"Out-Null",new Args(new object[]{}),R.Call(s,@"New-Item",new Args(new object[]{new Named(@"ItemType",R.Switch),@"Directory",new Named(@"Force",R.Switch),new Named(@"Path",R.Switch),s.Get(@"dir")}),null)));}
-s.Set(@"cropOnly",(R.Bool((R.Bool((R.Bool(R.Binary(s,@"Ine",R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"x")),0)) || R.Bool(R.Binary(s,@"Ine",R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"y")),0)))) || R.Bool(R.Binary(s,@"Ine",R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"width")),R.Member(s.Get(@"bmp"),@"Width"))))) || R.Bool(R.Binary(s,@"Ine",R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"height")),R.Member(s.Get(@"bmp"),@"Height")))));
-if(R.Bool(s.Get(@"cropOnly"))){s.Set(@"clipRect",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Rectangle",new object[]{R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"x")),R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"y")),R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"width")),R.Cast(@"int",R.Member(s.Get(@"cropRect"),@"height"))}}),null));
-s.Set(@"frameBmp",R.Invoke(s.Get(@"bmp"),@"Clone",new object[]{s.Get(@"clipRect"),R.Member(R.Type(@"System.Drawing.Imaging.PixelFormat"),@"Format32bppArgb")}));}else{s.Set(@"frameBmp",s.Get(@"bmp"));}
-s.Set(@"sourceW",R.Member(s.Get(@"frameBmp"),@"Width"));
-s.Set(@"sourceH",R.Member(s.Get(@"frameBmp"),@"Height"));
-s.Set(@"encodedWidth",R.Invoke(R.Type(@"Math"),@"Max",new object[]{1,R.Cast(@"int",R.Invoke(R.Type(@"Math"),@"Round",new object[]{R.Binary(s,@"Multiply",s.Get(@"sourceW"),s.Get(@"scale"))}))}));
-s.Set(@"encodedHeight",R.Invoke(R.Type(@"Math"),@"Max",new object[]{1,R.Cast(@"int",R.Invoke(R.Type(@"Math"),@"Round",new object[]{R.Binary(s,@"Multiply",s.Get(@"sourceH"),s.Get(@"scale"))}))}));
-if(R.Bool((R.Bool(R.Binary(s,@"Ine",s.Get(@"encodedWidth"),s.Get(@"sourceW"))) || R.Bool(R.Binary(s,@"Ine",s.Get(@"encodedHeight"),s.Get(@"sourceH")))))){s.Set(@"out",R.Call(s,@"New-Object",new Args(new object[]{@"System.Drawing.Bitmap",new object[]{s.Get(@"encodedWidth"),s.Get(@"encodedHeight"),R.Member(R.Type(@"System.Drawing.Imaging.PixelFormat"),@"Format32bppArgb")}}),null));
-s.Set(@"g2",R.Invoke(R.Type(@"System.Drawing.Graphics"),@"FromImage",new object[]{s.Get(@"out")}));
-try{R.SetMember(s.Get(@"g2"),@"InterpolationMode",R.Member(R.Type(@"System.Drawing.Drawing2D.InterpolationMode"),@"HighQualityBilinear"));
-R.SetMember(s.Get(@"g2"),@"PixelOffsetMode",R.Member(R.Type(@"System.Drawing.Drawing2D.PixelOffsetMode"),@"HighQuality"));
-R.Emit(o,R.Invoke(s.Get(@"g2"),@"DrawImage",new object[]{s.Get(@"frameBmp"),0,0,s.Get(@"encodedWidth"),s.Get(@"encodedHeight")}));}finally{R.Emit(o,R.Invoke(s.Get(@"g2"),@"Dispose",new object[]{}));}
-R.Emit(o,R.Call(s,@"Save-BitmapToFile",new Args(new object[]{s.Get(@"out"),s.Get(@"path"),s.Get(@"format"),s.Get(@"quality")}),null));}else{R.Emit(o,R.Call(s,@"Save-BitmapToFile",new Args(new object[]{s.Get(@"frameBmp"),s.Get(@"path"),s.Get(@"format"),s.Get(@"quality")}),null));}}finally{if(R.Bool((R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),s.Get(@"frameBmp"))) && R.Bool(R.Unary(@"Not",R.Invoke(R.Type(@"Object"),@"ReferenceEquals",new object[]{s.Get(@"frameBmp"),s.Get(@"bmp")})))))){R.Emit(o,R.Invoke(s.Get(@"frameBmp"),@"Dispose",new object[]{}));}
-R.Emit(o,R.Invoke(s.Get(@"bmp"),@"Dispose",new object[]{}));
-if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),s.Get(@"out")))){R.Emit(o,R.Invoke(s.Get(@"out"),@"Dispose",new object[]{}));}}
+ // C3: sampling, encoding and publishing as three stages (plan section 6). Path resolution and the
+ // directory it needs stay where they were; Prepare only plans, CaptureAndEncode only produces
+ // CPU-side data plus a private temp file, Publish commits it; the frame registration below
+ // (New-CaptureFrame) still happens here, on the coordinator thread.
+ s.Set(@"path",R.Cast(@"string",R.Member(s.Get(@"Arg"),@"path")));
+ if(R.Bool(R.Invoke(R.Type(@"string"),@"IsNullOrWhiteSpace",new object[]{s.Get(@"path")}))){throw R.Error(@"screenshot requires a path");}
+ s.Set(@"dir",R.Call(s,@"Split-Path",new Args(new object[]{new Named(@"Parent",R.Switch),s.Get(@"path")}),null));
+ if(R.Bool((R.Bool(s.Get(@"dir")) && R.Bool(R.Unary(@"Not",R.Call(s,@"Test-Path",new Args(new object[]{new Named(@"LiteralPath",R.Switch),s.Get(@"dir")}),null)))))){R.Emit(o,R.Call(s,@"Out-Null",new Args(new object[]{}),R.Call(s,@"New-Item",new Args(new object[]{new Named(@"ItemType",R.Switch),@"Directory",new Named(@"Force",R.Switch),new Named(@"Path",R.Switch),s.Get(@"dir")}),null)));}
+ s.Set(@"plan",CoordinatorLane.Prepare(()=>CaptureWork.PrepareCapture(s.Get(@"Arg"),s.Get(@"r"),s.Get(@"cropRect"),s.Get(@"windowHwnd"),s.Get(@"deliverX"),s.Get(@"deliverY"),s.Get(@"deliverW"),s.Get(@"deliverH"),s.Get(@"scale"),s.Get(@"format"),s.Get(@"quality"),s.Get(@"path"))));
+ try {
+ s.Set(@"pending",CaptureWork.CaptureAndEncode(s.Get(@"plan"),RequestCancellation.Checkpoint));
+ s.Set(@"sample",CoordinatorLane.Publish(()=>CaptureWork.PublishCapture(s.Get(@"plan"),s.Get(@"pending"))));
+ } finally { CaptureWork.Discard(s.Get(@"plan"),s.Get(@"pending")); }
+ s.Set(@"captureSource",R.Member(s.Get(@"sample"),@"source"));
+ s.Set(@"hasContent",R.Member(s.Get(@"sample"),@"hasContent"));
+ s.Set(@"surfaceDigest",R.Member(s.Get(@"sample"),@"surfaceDigest"));
+ s.Set(@"evidenceDigest",R.Member(s.Get(@"sample"),@"evidenceDigest"));
+ s.Set(@"encodedWidth",R.Cast(@"int",R.Member(s.Get(@"sample"),@"encodedWidth")));
+ s.Set(@"encodedHeight",R.Cast(@"int",R.Member(s.Get(@"sample"),@"encodedHeight")));
+ if(R.Bool(R.Binary(s,@"Igt",R.Member(s.Get(@"sample"),@"sourceWidth"),0))){s.Set(@"scale",R.Binary(s,@"Divide",R.Cast(@"double",R.Member(s.Get(@"sample"),@"encodedWidth")),R.Cast(@"double",R.Member(s.Get(@"sample"),@"sourceWidth"))));s.Set(@"effectiveScale",s.Get(@"scale"));}
+ s.Set(@"verification",R.Member(s.Get(@"sample"),@"verification"));
 s.Set(@"cursor",R.Call(s,@"New-Object",new Args(new object[]{@"DshNative+POINT"}),null));
 R.Emit(o,R.Cast(@"void",R.Invoke(R.Type(@"DshNative"),@"GetCursorPos",new object[]{new Ref(()=>s.Get(@"cursor"),v=>{s.Set(@"cursor",v);})})));
 s.Set(@"fg",R.Invoke(R.Type(@"DshNative"),@"GetForegroundWindow",new object[]{}));
@@ -1954,7 +1926,7 @@ s.Set(@"rect",R.Call(s,@"New-Object",new Args(new object[]{@"DshNative+RECT"}),n
 if(R.Bool(R.Unary(@"Not",R.Invoke(R.Type(@"DshNative"),@"WindowBounds",new object[]{s.Get(@"hwnd"),new Ref(()=>s.Get(@"rect"),v=>{s.Set(@"rect",v);})})))){throw new ReturnFlow(s.Get(@"true"));}
 s.Set(@"w",R.Binary(s,@"Minus",R.Member(s.Get(@"rect"),@"Right"),R.Member(s.Get(@"rect"),@"Left")));
 s.Set(@"h",R.Binary(s,@"Minus",R.Member(s.Get(@"rect"),@"Bottom"),R.Member(s.Get(@"rect"),@"Top")));
-if(R.Bool((R.Bool(R.Binary(s,@"Ilt",s.Get(@"w"),40)) || R.Bool(R.Binary(s,@"Ilt",s.Get(@"h"),40))))){throw new ReturnFlow(s.Get(@"true"));}
+if(!DshNative.IsIconic((IntPtr)s.Get("hwnd")) && R.Bool((R.Bool(R.Binary(s,@"Ilt",s.Get(@"w"),40)) || R.Bool(R.Binary(s,@"Ilt",s.Get(@"h"),40))))){throw new ReturnFlow(s.Get(@"true"));}
 s.Set(@"owner",0);
 R.Emit(o,R.Cast(@"void",R.Invoke(R.Type(@"DshNative"),@"GetWindowThreadProcessId",new object[]{s.Get(@"hwnd"),new Ref(()=>s.Get(@"owner"),v=>{s.Set(@"owner",v);})})));
 s.Set(@"name",@"");
@@ -2063,33 +2035,67 @@ s.Set(@"maxSide",320);
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"Arg"),@"maxSide")))){s.Set(@"maxSide",R.Invoke(R.Type(@"Math"),@"Max",new object[]{16,R.Cast(@"int",R.Member(s.Get(@"Arg"),@"maxSide"))}));}
 s.Set(@"digest",R.Call(s,@"Get-RegionDigest",new Args(new object[]{R.Member(s.Get(@"rect"),@"x"),R.Member(s.Get(@"rect"),@"y"),R.Member(s.Get(@"rect"),@"width"),R.Member(s.Get(@"rect"),@"height"),s.Get(@"maxSide")}),null));
 throw new ReturnFlow(R.Cast(@"ordered",R.Map(new object[]{@"digest",s.Get(@"digest"),@"x",R.Member(s.Get(@"rect"),@"x"),@"y",R.Member(s.Get(@"rect"),@"y"),@"width",R.Member(s.Get(@"rect"),@"width"),@"height",R.Member(s.Get(@"rect"),@"height"),@"maxSide",s.Get(@"maxSide")})));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object Block_624(Scope s,Args a){var o=new List<object>();s.Set(@"hwnd",R.Bind(a,0,@"hwnd",()=>null,@"IntPtr"));
-s.Set(@"lParam",R.Bind(a,1,@"lParam",()=>null,@"IntPtr"));
-try{if(R.Bool(R.Unary(@"Not",R.Invoke(R.Type(@"DshNative"),@"IsWindowVisible",new object[]{s.Get(@"hwnd")})))){throw new ReturnFlow(s.Get(@"true"));}
-if(R.Bool(R.Invoke(R.Type(@"DshNative"),@"IsCloaked",new object[]{s.Get(@"hwnd")}))){throw new ReturnFlow(s.Get(@"true"));}
-if(R.Bool(R.Invoke(R.Type(@"DshNative"),@"IsToolWindow",new object[]{s.Get(@"hwnd")}))){throw new ReturnFlow(s.Get(@"true"));}
-if(R.Bool(R.Invoke(R.Type(@"DshNative"),@"IsIconic",new object[]{s.Get(@"hwnd")}))){throw new ReturnFlow(s.Get(@"true"));}
-s.Set(@"title",R.Invoke(R.Type(@"DshNative"),@"WindowText",new object[]{s.Get(@"hwnd")}));
-if(R.Bool(R.Invoke(R.Type(@"string"),@"IsNullOrWhiteSpace",new object[]{s.Get(@"title")}))){throw new ReturnFlow(s.Get(@"true"));}
-s.Set(@"rect",R.Call(s,@"New-Object",new Args(new object[]{@"DshNative+RECT"}),null));
-if(R.Bool(R.Unary(@"Not",R.Invoke(R.Type(@"DshNative"),@"WindowBounds",new object[]{s.Get(@"hwnd"),new Ref(()=>s.Get(@"rect"),v=>{s.Set(@"rect",v);})})))){throw new ReturnFlow(s.Get(@"true"));}
-s.Set(@"w",R.Binary(s,@"Minus",R.Member(s.Get(@"rect"),@"Right"),R.Member(s.Get(@"rect"),@"Left")));
-s.Set(@"h",R.Binary(s,@"Minus",R.Member(s.Get(@"rect"),@"Bottom"),R.Member(s.Get(@"rect"),@"Top")));
-if(R.Bool((R.Bool(R.Binary(s,@"Ilt",s.Get(@"w"),40)) || R.Bool(R.Binary(s,@"Ilt",s.Get(@"h"),40))))){throw new ReturnFlow(s.Get(@"true"));}
-s.Set(@"procId",0);
-R.Emit(o,R.Cast(@"void",R.Invoke(R.Type(@"DshNative"),@"GetWindowThreadProcessId",new object[]{s.Get(@"hwnd"),new Ref(()=>s.Get(@"procId"),v=>{s.Set(@"procId",v);})})));
-s.Set(@"procName",@"");
-try{s.Set(@"procName",R.Member(R.Call(s,@"Get-Process",new Args(new object[]{new Named(@"Id",R.Switch),s.Get(@"procId"),new Named(@"ErrorAction",R.Switch),@"Stop"}),null),@"ProcessName"));}catch(Exception error625) when (!(error625 is Flow)){s.Set("_",R.Map(new object[]{"Exception",error625}));s.Set(@"procName",@"");}
-if(R.Bool((R.Bool((R.Bool(s.Get(@"needle")) && R.Bool(R.Binary(s,@"Inotmatch",s.Get(@"title"),R.Invoke(R.Type(@"regex"),@"Escape",new object[]{s.Get(@"needle")}))))) && R.Bool(R.Binary(s,@"Inotmatch",s.Get(@"procName"),R.Invoke(R.Type(@"regex"),@"Escape",new object[]{s.Get(@"needle")})))))){throw new ReturnFlow(s.Get(@"true"));}
-R.Emit(o,R.Invoke(s.Get(@"rows"),@"Add",new object[]{R.Cast(@"ordered",R.Map(new object[]{@"hwnd",R.Cast(@"int64",s.Get(@"hwnd")),@"title",s.Get(@"title"),@"process",s.Get(@"procName"),@"pid",s.Get(@"procId"),@"className",R.Invoke(R.Type(@"DshNative"),@"WindowClass",new object[]{s.Get(@"hwnd")}),@"x",R.Member(s.Get(@"rect"),@"Left"),@"y",R.Member(s.Get(@"rect"),@"Top"),@"width",s.Get(@"w"),@"height",s.Get(@"h"),@"foreground",R.Binary(s,@"Ieq",s.Get(@"hwnd"),s.Get(@"fg"))}))}));
-throw new ReturnFlow(s.Get(@"true"));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
-static object F_Do_Windows_623(Scope s,Args a){var o=new List<object>();s.Set(@"Arg",R.Bind(a,0,@"Arg",()=>null,@"object"));
-try{s.Set(@"needle",R.Cast(@"string",R.Member(s.Get(@"Arg"),@"filter")));
-s.Set(@"rows",R.Call(s,@"New-Object",new Args(new object[]{@"System.Collections.Generic.List[object]"}),null));
-s.Set(@"fg",R.Invoke(R.Type(@"DshNative"),@"GetForegroundWindow",new object[]{}));
-s.Set(@"callback",R.Cast(@"DshNative+EnumWindowsProc",new Fn(s,Block_624)));
-R.Emit(o,R.Cast(@"void",R.Invoke(R.Type(@"DshNative"),@"EnumWindows",new object[]{s.Get(@"callback"),R.Member(R.Type(@"IntPtr"),@"Zero")})));
-throw new ReturnFlow(R.Cast(@"ordered",R.Map(new object[]{@"windows",R.Array(R.Capture((o626) => {R.Emit(o626,R.Invoke(s.Get(@"rows"),@"ToArray",new object[]{}));}))})));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
+static object F_Do_Windows_623(Scope scope, Args args)
+{
+    object input = R.Bind(args, 0, "Arg", () => null, "object");
+    string filter = R.Str(R.Member(input, "filter"));
+    bool includeMinimized = R.Bool(R.Member(input, "includeMinimized"));
+    var rows = new List<object>();
+    IntPtr foreground = DshNative.GetForegroundWindow();
+
+    DshNative.EnumWindows((hwnd, ignored) =>
+    {
+        bool visible = DshNative.IsWindowVisible(hwnd);
+        if (!visible || DshNative.IsCloaked(hwnd) || DshNative.IsToolWindow(hwnd)) return true;
+        bool minimized = DshNative.IsIconic(hwnd);
+        if (minimized && !includeMinimized) return true;
+
+        string title = DshNative.WindowText(hwnd);
+        if (String.IsNullOrWhiteSpace(title)) return true;
+        DshNative.RECT bounds;
+        if (!DshNative.WindowBounds(hwnd, out bounds))
+        {
+            if (!minimized) return true;
+            bounds = new DshNative.RECT();
+        }
+        int width = bounds.Right - bounds.Left;
+        int height = bounds.Bottom - bounds.Top;
+        if (!minimized && (width < 40 || height < 40)) return true;
+
+        uint pid;
+        DshNative.GetWindowThreadProcessId(hwnd, out pid);
+        string name = "", image = "", startedAt = "";
+        try
+        {
+            using (var process = System.Diagnostics.Process.GetProcessById((int)pid))
+            {
+                name = process.ProcessName;
+                try { image = process.MainModule.FileName; }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+                try { startedAt = process.StartTime.ToUniversalTime().ToString("o"); }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+        }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception) { }
+
+        if (filter.Length != 0 &&
+            title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
+            name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) return true;
+        rows.Add(R.Map(new object[] {
+            "hwnd", hwnd.ToInt64(), "title", title, "process", name, "pid", (int)pid,
+            "image", image, "startedAt", startedAt, "className", DshNative.WindowClass(hwnd),
+            "x", bounds.Left, "y", bounds.Top, "width", width, "height", height,
+            "foreground", hwnd == foreground, "minimized", minimized, "visible", visible,
+        }));
+        return true;
+    }, IntPtr.Zero);
+
+    return R.Map(new object[] { "windows", rows.ToArray() });
+}
 static object F_Do_Focus_627(Scope s,Args a){var o=new List<object>();s.Set(@"Arg",R.Bind(a,0,@"Arg",()=>null,@"object"));
 try{R.Emit(o,R.Call(s,@"Assert-CanSend",new Args(new object[]{@"before bringing a window forward"}),null));
 s.Set(@"hwnd",R.Cast(@"IntPtr",R.Cast(@"int64",R.Member(s.Get(@"Arg"),@"hwnd"))));
@@ -2124,7 +2130,7 @@ try{foreach(var item634 in R.Array(R.Array(R.Capture((o635) => {R.Emit(o635,new 
 throw new ReturnFlow(s.Get(@"true"));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object F_ConvertFrom_ComRows_636(Scope s,Args a){var o=new List<object>();s.Set(@"rows",R.Bind(a,0,@"rows",()=>null,@"object"));
 try{s.Set(@"nodes",R.Call(s,@"New-Object",new Args(new object[]{@"System.Collections.Generic.List[object]"}),null));
-foreach(var item637 in R.Array(s.Get(@"rows"))){s.Set(@"row",item637);try{R.Emit(o,R.Invoke(s.Get(@"nodes"),@"Add",new object[]{R.Cast(@"ordered",R.Map(new object[]{@"depth",R.Cast(@"int",R.Index(s.Get(@"row"),@"depth")),@"name",R.Cast(@"string",R.Index(s.Get(@"row"),@"name")),@"controlType",R.Cast(@"string",R.Index(s.Get(@"row"),@"controlType")),@"automationId",R.Cast(@"string",R.Index(s.Get(@"row"),@"automationId")),@"className",R.Cast(@"string",R.Index(s.Get(@"row"),@"className")),@"enabled",R.Cast(@"bool",R.Index(s.Get(@"row"),@"enabled")),@"offscreen",R.Cast(@"bool",R.Index(s.Get(@"row"),@"offscreen")),@"x",R.Cast(@"int",R.Index(s.Get(@"row"),@"x")),@"y",R.Cast(@"int",R.Index(s.Get(@"row"),@"y")),@"width",R.Cast(@"int",R.Index(s.Get(@"row"),@"width")),@"height",R.Cast(@"int",R.Index(s.Get(@"row"),@"height")),@"patterns",R.Array(R.Capture((o638) => {R.Emit(o638,R.Index(s.Get(@"row"),@"patterns"));}))}))}));}catch(ContinueFlow){}catch(BreakFlow){break;}}
+foreach(var item637 in R.Array(s.Get(@"rows"))){s.Set(@"row",item637);try{R.Emit(o,R.Invoke(s.Get(@"nodes"),@"Add",new object[]{R.Cast(@"ordered",R.Map(new object[]{@"depth",R.Cast(@"int",R.Index(s.Get(@"row"),@"depth")),@"name",R.Cast(@"string",R.Index(s.Get(@"row"),@"name")),@"controlType",R.Cast(@"string",R.Index(s.Get(@"row"),@"controlType")),@"automationId",R.Cast(@"string",R.Index(s.Get(@"row"),@"automationId")),@"runtimeId",R.Cast(@"string",R.Index(s.Get(@"row"),@"runtimeId")),@"className",R.Cast(@"string",R.Index(s.Get(@"row"),@"className")),@"enabled",R.Cast(@"bool",R.Index(s.Get(@"row"),@"enabled")),@"offscreen",R.Cast(@"bool",R.Index(s.Get(@"row"),@"offscreen")),@"x",R.Cast(@"int",R.Index(s.Get(@"row"),@"x")),@"y",R.Cast(@"int",R.Index(s.Get(@"row"),@"y")),@"width",R.Cast(@"int",R.Index(s.Get(@"row"),@"width")),@"height",R.Cast(@"int",R.Index(s.Get(@"row"),@"height")),@"patterns",R.Array(R.Capture((o638) => {R.Emit(o638,R.Index(s.Get(@"row"),@"patterns"));}))}))}));}catch(ContinueFlow){}catch(BreakFlow){break;}}
 throw new ReturnFlow(R.Invoke(s.Get(@"nodes"),@"ToArray",new object[]{}));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
 static object F_Get_ComUiTree_639(Scope s,Args a){var o=new List<object>();s.Set(@"hwnd",R.Bind(a,0,@"hwnd",()=>null,@"int64"));
 s.Set(@"maxDepth",R.Bind(a,1,@"maxDepth",()=>null,@"int"));
@@ -3917,6 +3923,7 @@ if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"text")))){R
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"prefix")))){R.SetMember(s.Get(@"a"),@"prefix",R.Member(s.Get(@"step"),@"prefix"));}
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"suffix")))){R.SetMember(s.Get(@"a"),@"suffix",R.Member(s.Get(@"step"),@"suffix"));}
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"selection_type")))){R.SetMember(s.Get(@"a"),@"selectionType",R.Member(s.Get(@"step"),@"selection_type"));}
+R.SetMember(s.Get(@"a"),@"commitTicket",R.Member(s.Get(@"step"),@"commitTicket"));R.SetMember(s.Get(@"a"),@"commitSession",R.Member(s.Get(@"step"),@"commitSession"));
 R.SetMember(s.Get(@"a"),@"action",(""+R.Str(R.Capture((o1309) => {R.Emit(o1309,R.Member(s.Get(@"step"),@"action"));}))));
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"a"),@"ref")))){throw new ReturnFlow(R.Call(s,@"Do-UiActByRef",new Args(new object[]{s.Get(@"a")}),null));}
 throw new ReturnFlow(R.Call(s,@"Do-UiAct",new Args(new object[]{s.Get(@"a")}),null));}catch(ReturnFlow r){R.Emit(o,r.Value);}return R.Pack(o);}
@@ -4109,7 +4116,13 @@ if(R.Bool(R.Binary(s,@"Ieq",s.Get(@"nowTitle"),@""))){s.Set(@"nowTitle",@"(untit
 s.Set(@"outcome",@"reobserve-required");
 s.Set(@"nextStep",R.Cast(@"int",s.Get(@"index")));
 throw R.Error((""+@"the window in front changed during this batch: it was hwnd "+R.Str(s.Get(@"baselineHwnd"))+@" when the batch started and is hwnd "+R.Str(R.Capture((o1415) => {R.Emit(o1415,R.Member(s.Get(@"live"),@"hwnd"));}))+@" ["+R.Str(R.Capture((o1416) => {R.Emit(o1416,R.Member(s.Get(@"live"),@"process"));}))+@"] """+R.Str(s.Get(@"nowTitle"))+@""" before step "+R.Str(s.Get(@"index"))+@" ('"+R.Str(s.Get(@"action"))+@"'). A dialog, a menu or a navigation appeared, so the remaining "+R.Str(R.Capture((o1417) => {R.Emit(o1417,R.Binary(s,@"Minus",R.Member(s.Get(@"steps"),@"Count"),s.Get(@"index")));}))+@" step(s) would go to this window instead of the one you meant. Nothing after step "+R.Str(R.Capture((o1418) => {R.Emit(o1418,R.Binary(s,@"Minus",s.Get(@"index"),1));}))+@" was run: observe again (computer_windows for the window list, computer_ui for the new window's controls), then continue from step "+R.Str(s.Get(@"index"))+@" -- pass expected_transitions to declare a window change this sequence is supposed to make, or stop_on_window_change: false to accept that the rest follows whatever is in front. (action_sent=false for this step; the steps listed as performed did happen)"));}}}}
-foreach(var switchValue1419 in R.Array(s.Get(@"action"))){try{bool hit1420=false;if(R.SwitchMatch(s,switchValue1419,@"click")){hit1420=true;s.Set(@"r",R.Call(s,@"Do-Click",new Args(new object[]{R.Map(new object[]{@"x",R.Member(s.Get(@"step"),@"x"),@"y",R.Member(s.Get(@"step"),@"y"),@"fromFrame",R.Member(s.Get(@"step"),@"from_frame"),@"button",R.Member(s.Get(@"step"),@"button"),@"clicks",R.Member(s.Get(@"step"),@"clicks"),@"modifiers",R.Member(s.Get(@"step"),@"modifiers"),@"preferA11y",R.Member(s.Get(@"step"),@"prefer_a11y"),@"allowActivate",R.Member(s.Get(@"step"),@"allow_activate"),@"verifyContent",R.Member(s.Get(@"step"),@"verify_content"),@"allowWindows",R.Member(s.Get(@"step"),@"allow_windows")})}),null));
+BatchStepTransactions.Prepare(s.Get(@"step"));
+try { RequestCancellation.ThrowIfCancelled(); } catch { BatchStepTransactions.Abort(s.Get(@"step")); throw; }
+R.Call(s,@"Assert-NotCancelled",new Args(new object[]{"after step audit"}));
+bool transactionalStep=BatchStepTransactions.Execute(s,s.Get(@"step"),Convert.ToInt32(s.Get(@"index"))+1,R.Array(s.Get(@"steps")).Length);
+
+if(!transactionalStep)ProtocolWriter.Step("dispatch",Convert.ToInt32(s.Get(@"index"))+1,s.Get(@"index"),R.Member(s.Get(@"steps"),@"Count"));
+if(!transactionalStep)foreach(var switchValue1419 in R.Array(s.Get(@"action"))){try{bool hit1420=false;if(R.SwitchMatch(s,switchValue1419,@"click")){hit1420=true;s.Set(@"r",R.Call(s,@"Do-Click",new Args(new object[]{R.Map(new object[]{@"x",R.Member(s.Get(@"step"),@"x"),@"y",R.Member(s.Get(@"step"),@"y"),@"fromFrame",R.Member(s.Get(@"step"),@"from_frame"),@"button",R.Member(s.Get(@"step"),@"button"),@"clicks",R.Member(s.Get(@"step"),@"clicks"),@"modifiers",R.Member(s.Get(@"step"),@"modifiers"),@"preferA11y",R.Member(s.Get(@"step"),@"prefer_a11y"),@"allowActivate",R.Member(s.Get(@"step"),@"allow_activate"),@"verifyContent",R.Member(s.Get(@"step"),@"verify_content"),@"allowWindows",R.Member(s.Get(@"step"),@"allow_windows")})}),null));
 s.Set(@"via",@"");
 if(R.Bool(R.Binary(s,@"Ieq",(""+R.Str(R.Capture((o1421) => {R.Emit(o1421,R.Member(s.Get(@"r"),@"via"));}))),@"a11y"))){s.Set(@"via",@" [a11y]");}
 R.Emit(o,R.Invoke(s.Get(@"performed"),@"Add",new object[]{(""+@"click ("+R.Str(R.Capture((o1422) => {R.Emit(o1422,R.Member(s.Get(@"r"),@"x"));}))+@","+R.Str(R.Capture((o1423) => {R.Emit(o1423,R.Member(s.Get(@"r"),@"y"));}))+@") x"+R.Str(R.Capture((o1424) => {R.Emit(o1424,R.Member(s.Get(@"r"),@"clicks"));}))+@" "+R.Str(R.Capture((o1425) => {R.Emit(o1425,R.Member(s.Get(@"r"),@"button"));}))+R.Str(s.Get(@"via")))}));}if(R.SwitchMatch(s,switchValue1419,@"move")){hit1420=true;if(R.Bool((R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"dx"))) || R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"dy")))))){s.Set(@"dx",0);
@@ -4202,6 +4215,8 @@ if(R.Bool(R.Binary(s,@"Igt",R.Member(s.Get(@"transitions"),@"Count"),0))){R.SetI
 throw new ReturnFlow(s.Get(@"failure"));}
 if(R.Bool(R.Binary(s,@"Icontains",s.Get(@"WRITE_STEP_ACTIONS"),s.Get(@"action")))){R.Emit(o,R.Invoke(s.Get(@"wroteSteps"),@"Add",new object[]{R.Cast(@"int",s.Get(@"index"))}));}
 if(R.Bool(s.Get(@"guardWindows"))){if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"into_hwnd")))){s.Set(@"baselineHwnd",R.Cast(@"int64",R.Member(s.Get(@"step"),@"into_hwnd")));}else if(R.Bool((R.Bool(R.Binary(s,@"Ieq",s.Get(@"action"),@"focus")) && R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"hwnd")))))){s.Set(@"baselineHwnd",R.Cast(@"int64",R.Member(s.Get(@"step"),@"hwnd")));}else if(R.Bool((R.Bool(R.Binary(s,@"Icontains",s.Get(@"UIA_STEP_ACTIONS"),s.Get(@"action"))) && R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"step"),@"hwnd")))))){s.Set(@"baselineHwnd",R.Cast(@"int64",R.Member(s.Get(@"step"),@"hwnd")));}}
+
+ProtocolWriter.Step("complete",Convert.ToInt32(s.Get(@"index"))+1,Convert.ToInt32(s.Get(@"index"))+1,R.Member(s.Get(@"steps"),@"Count"));
 s.Set(@"index",R.Binary(s,@"Plus",s.Get(@"index"),1));}catch(ContinueFlow){}catch(BreakFlow){break;}}
 if(R.Bool(R.Binary(s,@"Ine",s.Get(@"null"),R.Member(s.Get(@"Arg"),@"waitFor")))){R.Emit(o,R.Call(s,@"Assert-NotCancelled",new Args(new object[]{@"before the batch-level condition wait"}),null));
 s.Set(@"batchWait",R.Member(s.Get(@"Arg"),@"waitFor"));

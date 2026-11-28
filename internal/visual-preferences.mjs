@@ -26,12 +26,14 @@ import { dirname, join } from 'node:path';
 export const VISUAL_SCHEMA_VERSION = 2;
 
 /**
- * 人物可见高度的范围（DIP）。横幅默认 144（≈当前未裁切主体的 1.85 倍），光标默认 96（≈2 倍）。
+ * 人物可见高度的范围（DIP）。横幅默认 144（≈当前未裁切主体的 1.85 倍），光标默认 64。
  * 上限不是随手取的：再大就要按 200% DPI 重新算缓存与 Banner 面积预算（方案 4.1 / 6.3）。
  */
 export const VISUAL_LIMITS = Object.freeze({
   bannerCharacterHeightDip: Object.freeze({ min: 112, max: 176, default: 144 }),
-  cursorCharacterHeightDip: Object.freeze({ min: 72, max: 128, default: 96 }),
+  cursorCharacterHeightDip: Object.freeze({ min: 36, max: 128, default: 64 }),
+  cursorCharacterOffsetDip: Object.freeze({ min: 12, max: 44, default: 22 }),
+  cursorCharacterOpacity: Object.freeze({ min: 0.25, max: 1, default: 0.82 }),
 });
 
 /** 横幅主题：`ocean` 是完整海洋胶囊，`plain` 是基础底板（方案 4.7）。 */
@@ -52,7 +54,16 @@ export const VISUAL_DEFAULTS = Object.freeze({
   bannerTheme: 'ocean',
   bannerCharacterHeightDip: VISUAL_LIMITS.bannerCharacterHeightDip.default,
   cursorCharacterHeightDip: VISUAL_LIMITS.cursorCharacterHeightDip.default,
+  cursorCharacterOffsetDip: VISUAL_LIMITS.cursorCharacterOffsetDip.default,
+  cursorCharacterOpacity: VISUAL_LIMITS.cursorCharacterOpacity.default,
+  cursorAutoFade: true,
+  cursorQuadrantPreference: 'auto',
+  overlayDisplayMode: 'session',
+  backgroundOverlay: false,
   cursorCompanion: false,
+  humanMouseMode: 'off',
+  glideBeforeUiaAction: false,
+  backgroundVirtualCursor: true,
 });
 
 /** 每个键的校验规则，校验、文档与界面共用一份。 */
@@ -67,7 +78,16 @@ const FIELDS = Object.freeze({
   bannerTheme: Object.freeze({ type: 'enum', values: BANNER_THEMES }),
   bannerCharacterHeightDip: Object.freeze({ type: 'number', ...VISUAL_LIMITS.bannerCharacterHeightDip }),
   cursorCharacterHeightDip: Object.freeze({ type: 'number', ...VISUAL_LIMITS.cursorCharacterHeightDip }),
+  cursorCharacterOffsetDip: Object.freeze({ type: 'number', ...VISUAL_LIMITS.cursorCharacterOffsetDip }),
+  cursorCharacterOpacity: Object.freeze({ type: 'number', ...VISUAL_LIMITS.cursorCharacterOpacity }),
+  cursorAutoFade: Object.freeze({ type: 'boolean' }),
+  cursorQuadrantPreference: Object.freeze({ type: 'enum', values: ['auto', 'bottomRight', 'bottomLeft', 'topRight', 'topLeft'] }),
+  overlayDisplayMode: Object.freeze({ type: 'enum', values: ['session', 'active-only'] }),
+  backgroundOverlay: Object.freeze({ type: 'boolean' }),
   cursorCompanion: Object.freeze({ type: 'boolean' }),
+  humanMouseMode: Object.freeze({ type: 'enum', values: ['standard', 'fast', 'off'] }),
+  glideBeforeUiaAction: Object.freeze({ type: 'boolean' }),
+  backgroundVirtualCursor: Object.freeze({ type: 'boolean' }),
 });
 
 /** 供界面/路由枚举的字段清单。 */

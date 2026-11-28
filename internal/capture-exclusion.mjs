@@ -38,22 +38,27 @@ export function createCaptureExclusion(options = {}) {
    * @param generation - 当前视觉代次（helper 的代次；没有覆盖层时传 null）。
    * @returns token，交给 `end`。
    */
+  let hiding = null;
+
   async function begin(generation = null) {
     sequence += 1;
     const token = { id: sequence, generation };
     holders.add(token);
     if (holders.size === 1) {
       // 第一个持有者负责隐藏。隐藏失败不是致命错误：系统排除仍然在，记录后继续拍。
-      try {
-        await suspend();
-        suspendedGeneration = generation;
-        trace('capture.suspend', { generation });
-      } catch (error) {
-        suspendFailures += 1;
-        suspendedGeneration = null;
-        trace('capture.suspendFailed', { message: String(error?.message ?? error) });
-      }
+      hiding = (async () => {
+        try {
+          await suspend();
+          suspendedGeneration = generation;
+          trace('capture.suspend', { generation });
+        } catch (error) {
+          suspendFailures += 1;
+          suspendedGeneration = null;
+          trace('capture.suspendFailed', { message: String(error?.message ?? error) });
+        }
+      })();
     }
+    await hiding;
     return token;
   }
 

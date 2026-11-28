@@ -24,6 +24,58 @@ export const sessionKey = (sessionId) => (sessionId === undefined || sessionId =
  */
 export function createSessions({ defaultEnabled }) {
   const grants = new Map();
+  const subagentOptIns = new Set();
+  const lineage = new Map();
+
+  function remember(session) {
+    const key = sessionKey(session?.id);
+    if (!key) return;
+    const header = session.header;
+    if (lineage.has(key) && header?.origin === undefined) return;
+    lineage.set(key, {
+      parentSession: sessionKey(header?.parentSession),
+      isSubagent: header?.origin === 'subagent',
+      declaredDepth: Number(header?.delegationDepth) || 0,
+    });
+  }
+
+  function resolveLineage(sessionId, lookup) {
+    const selfKey = sessionKey(sessionId);
+    const record = key => {
+      if (!lineage.has(key)) {
+        const session = lookup?.(key);
+        if (sessionKey(session?.id) === key) remember(session);
+      }
+      return lineage.get(key);
+    };
+    const self = record(selfKey);
+    if (!self?.isSubagent) return { selfKey, ownerKey: selfKey, isSubagent: false, depth: 0 };
+    const ancestors = new Set([selfKey]);
+    let parent = self.parentSession;
+    while (parent && !ancestors.has(parent) && ancestors.size <= 10) {
+      const next = record(parent);
+      if (!next) break;
+      if (!next.isSubagent) {
+        return { selfKey, ownerKey: parent, isSubagent: true, depth: Math.max(ancestors.size, self.declaredDepth) };
+      }
+      ancestors.add(parent);
+      parent = next.parentSession;
+    }
+    return { selfKey, ownerKey: null, isSubagent: true, depth: self.declaredDepth };
+  }
+
+  const subagents = () => [...lineage].filter(([, value]) => value.isSubagent).map(([key]) => key);
+  function descendants(sessionId) {
+    const ancestor = sessionKey(sessionId);
+    const keys = new Set([ancestor]);
+    for (const key of keys) {
+      for (const [child, value] of lineage) {
+        if (value.isSubagent && value.parentSession === key) keys.add(child);
+      }
+    }
+    keys.delete(ancestor);
+    return [...keys];
+  }
   /**
    * 授权代次（方案 4.5 / PR07）：每次撤销 +1。
    *
@@ -45,11 +97,16 @@ export function createSessions({ defaultEnabled }) {
   const grant = (sessionId) => grants.set(sessionKey(sessionId), true);
 
   /** 显式收回（芯片关闭、急停、会话被撤销时）。每次撤销都推进代次。 */
+  const advanceEpoch = (key) => {
+    const next = (epochs.get(key) ?? 0) + 1;
+    epochs.set(key, next);
+    return next;
+  };
   const revoke = (sessionId) => {
     const key = sessionKey(sessionId);
     grants.set(key, false);
-    epochs.set(key, (epochs.get(key) ?? 0) + 1);
-    return epochs.get(key);
+    subagentOptIns.delete(key);
+    return advanceEpoch(key);
   };
 
   /** 这个会话当前的授权代次（从未撤销过是 0）。 */
@@ -62,9 +119,20 @@ export function createSessions({ defaultEnabled }) {
   const forget = (sessionId) => {
     const key = sessionKey(sessionId);
     const found = grants.delete(key);
-    epochs.set(key, (epochs.get(key) ?? 0) + 1);
+    subagentOptIns.delete(key);
+    lineage.delete(key);
+    advanceEpoch(key);
     return found;
   };
 
-  return { isEnabled, grant, revoke, epoch, hasExplicit, forget, defaultEnabled };
+  return {
+    isEnabled, grant, revoke, epoch, advanceEpoch, hasExplicit, forget, defaultEnabled,
+    remember, resolveLineage, subagents, descendants,
+    isExplicitlyGranted: key => grants.get(sessionKey(key)) === true,
+    isSubagentAllowed: key => subagentOptIns.has(sessionKey(key)),
+    allowSubagents(key, allow) {
+      if (allow) subagentOptIns.add(sessionKey(key));
+      else subagentOptIns.delete(sessionKey(key));
+    },
+  };
 }

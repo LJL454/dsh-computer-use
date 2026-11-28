@@ -38,7 +38,8 @@ export function createExitWaiter(options = {}) {
   function waitForExit(child) {
     if (child === null || child === undefined) return Promise.resolve('absent');
     if (current !== null && current.child === child) return current.promise;
-    if (child.exitCode !== null && child.exitCode !== undefined) return Promise.resolve('exited');
+    if ((child.exitCode !== null && child.exitCode !== undefined)
+      || (child.signalCode !== null && child.signalCode !== undefined)) return Promise.resolve('exited');
     let settle;
     const raw = new Promise((resolve) => {
       let done = false;

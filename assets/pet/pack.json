@@ -1,0 +1,324 @@
+{
+  "schema": "dsh.character.pack/v2",
+  "assetVersion": "desktop-pet-v2",
+  "alpha": "straight",
+  "renderMode": "composite",
+  "clips": {
+    "pet_stand": {
+      "atlas": "pet_stand.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        2
+      ],
+      "frameCount": 8,
+      "loop": true,
+      "durationsMs": [
+        360,
+        320,
+        60,
+        90,
+        70,
+        280,
+        380,
+        400
+      ],
+      "totalMs": 1960,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 1373918,
+      "sha256": "2349b98e80b89374e0b69078c3dcff72d535cf21c54752f29abbc693674571b1"
+    },
+    "pet_idle_tiptoe": {
+      "atlas": "pet_idle_tiptoe.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        4
+      ],
+      "frameCount": 16,
+      "loop": false,
+      "durationsMs": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "totalMs": 2560,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 3112884,
+      "sha256": "d05a939ac5e73f7b5a7f1b8b1e8a52fa0988d9c92b5afcf28772dd24dcb048dc"
+    },
+    "pet_idle_eat": {
+      "atlas": "pet_idle_eat.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        4
+      ],
+      "frameCount": 16,
+      "loop": false,
+      "durationsMs": [
+        220,
+        220,
+        200,
+        200,
+        200,
+        180,
+        160,
+        180,
+        160,
+        180,
+        180,
+        200,
+        220,
+        240,
+        280,
+        500
+      ],
+      "totalMs": 3520,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 3190139,
+      "sha256": "d77aa91d916dfa2e029431ddbec6def516ed609a4a0a137e742732817de189f9"
+    },
+    "pet_idle_grass": {
+      "atlas": "pet_idle_grass.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        4
+      ],
+      "frameCount": 16,
+      "loop": false,
+      "durationsMs": [
+        220,
+        180,
+        200,
+        200,
+        240,
+        200,
+        240,
+        220,
+        200,
+        180,
+        160,
+        300,
+        220,
+        200,
+        200,
+        300
+      ],
+      "totalMs": 3460,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 3665168,
+      "sha256": "7df58f6e90b643dd731767ff553fc614ac829c3af32dd3946cff390bdcf3ff59"
+    },
+    "pet_talk_wave": {
+      "atlas": "pet_talk_wave.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        2
+      ],
+      "frameCount": 8,
+      "loop": true,
+      "durationsMs": [
+        160,
+        140,
+        150,
+        170,
+        140,
+        170,
+        150,
+        180
+      ],
+      "totalMs": 1260,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 2076420,
+      "sha256": "a62d5b2fb07c127113836e52be9e49d289134cc7552c2305510de8ded69c6744"
+    },
+    "pet_happy": {
+      "atlas": "pet_happy.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        2
+      ],
+      "frameCount": 8,
+      "loop": false,
+      "durationsMs": [
+        120,
+        140,
+        120,
+        240,
+        140,
+        150,
+        130,
+        160
+      ],
+      "totalMs": 1200,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 1521870,
+      "sha256": "fcfba5e359f2b2bf9b0405bcd3171b84778e1f3474446178c08b0e362334173b"
+    },
+    "pet_nap": {
+      "atlas": "pet_nap.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        2
+      ],
+      "frameCount": 8,
+      "loop": true,
+      "durationsMs": [
+        420,
+        320,
+        520,
+        680,
+        920,
+        320,
+        240,
+        320
+      ],
+      "totalMs": 3740,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "bytes": 1733537,
+      "sha256": "98201eabb476d035a7cf9c95ce386517322ad10c2ac425b797a7003da00eedb5"
+    },
+    "pet_carry": {
+      "atlas": "pet_carry.png",
+      "frameSize": [
+        512,
+        512
+      ],
+      "grid": [
+        4,
+        2
+      ],
+      "frameCount": 8,
+      "loop": true,
+      "durationsMs": [
+        220,
+        180,
+        160,
+        280,
+        260,
+        240,
+        160,
+        220
+      ],
+      "totalMs": 1720,
+      "contentBounds": [
+        46,
+        36,
+        420,
+        430
+      ],
+      "anchorPx": [
+        256,
+        466
+      ],
+      "grabPivotPx": [
+        279,
+        144
+      ],
+      "bytes": 1448079,
+      "sha256": "6203bb6fe8559f2b08bebb372676699d57a4673758920b33f085edf027419c96"
+    }
+  }
+}

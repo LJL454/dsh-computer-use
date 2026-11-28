@@ -19,7 +19,7 @@
  * 声明形式生成，运行时校验按这里的规则执行。两者同源，才有"声明与消费一致"的可测事实。
  */
 
-import { BROWSER_ACTIONS } from '../../browser/contracts.mjs';
+import { ACTION_BUDGET, BROWSER_ACTIONS } from '../../browser/contracts.mjs';
 
 /** 动作目录里出现的字段类型。 */
 export const FIELD_TYPES = Object.freeze(['string', 'integer', 'number', 'boolean', 'string-array', 'object']);
@@ -101,14 +101,42 @@ export const BROWSER_ACTION_CATALOG = Object.freeze({
     }),
   }),
   upload: Object.freeze({
-    summary: 'Attach files to a file input.',
+    summary: 'Attach files to a file input, or to a chooser a button opens.',
     effect: 'write',
     resources: Object.freeze(['browser-target', 'local-file']),
     retryPolicy: 'never',
     capabilities: Object.freeze(['page', 'dom']),
     fields: Object.freeze({
-      ref: field('string', { required: true, minLength: 1, description: 'upload: the file input reference.' }),
+      ref: field('string', { required: true, minLength: 1, description: 'upload: the file input reference, or — with mode chooser — the button that opens the file chooser.' }),
       files: field('string-array', { required: true, minItems: 1, maxItems: UPLOAD_LIMITS.maxFiles, description: 'upload: paths on the machine the browser runs on (' + UPLOAD_LIMITS.maxFiles + ' at most).' }),
+      mode: field('string', { enum: ['input', 'chooser'], description: "upload: `input` (default) sets the files on the input directly; `chooser` clicks the button, intercepts the chooser it opens, and fills the input the browser reports. Use `chooser` when the input does not exist until the click." }),
+      timeout_ms: field('integer', { min: 250, max: ACTION_BUDGET.maxMs, description: 'Maximum wait in milliseconds, capped by the call budget. The upload chooser defaults to 5000.' }),
+    }),
+  }),
+  viewport: Object.freeze({
+    summary: 'Set or reset the page viewport for responsive checks.',
+    effect: 'write',
+    resources: Object.freeze(['browser-target', 'browser-document']),
+    retryPolicy: 'never',
+    capabilities: Object.freeze(['page']),
+    fields: Object.freeze({
+      width: field('integer', { description: 'viewport: width in CSS pixels (200–10000).' }),
+      height: field('integer', { description: 'viewport: height in CSS pixels (200–10000).' }),
+      device_scale_factor: field('number', { description: 'viewport: device pixel ratio to emulate (0.1–4); omit to keep the browser\'s own.' }),
+      mobile: field('boolean', { description: 'viewport: emulate a mobile viewport (default false).' }),
+      reset: field('boolean', { description: 'viewport: true clears the override this session set. A viewport set by something else is left alone, because this protocol cannot report it.' }),
+    }),
+  }),
+  window: Object.freeze({
+    summary: 'Minimise or restore the browser window this plugin launched.',
+    effect: 'write',
+    resources: Object.freeze(['browser-instance']),
+    retryPolicy: 'never',
+    capabilities: Object.freeze(['page']),
+    fields: Object.freeze({
+      op: field('string', { enum: ['state', 'minimize', 'restore', 'map'], description: 'window: what to do with the managed browser window (default `state`). `map` asks the browser which window a target is in and matches it to a desktop handle.' }),
+      hwnd: field('integer', { description: 'window: a specific handle from the window list. It must belong to the browser this plugin launched; another process\'s window is refused.' }),
+      allow_foreign: field('boolean', { description: 'window with restore: also restore a window this plugin did not hide. Off by default — restoring a window that was never hidden is really "raise whatever this is".' }),
     }),
   }),
   scroll: Object.freeze({
@@ -120,6 +148,8 @@ export const BROWSER_ACTION_CATALOG = Object.freeze({
     fields: Object.freeze({
       dx: field('number', { description: 'scroll: horizontal wheel delta in CSS pixels.' }),
       dy: field('number', { description: 'scroll: vertical wheel delta in CSS pixels.' }),
+      x: field('number', { description: 'scroll: wheel position in viewport CSS pixels.' }),
+      y: field('number', { description: 'scroll: wheel position in viewport CSS pixels.' }),
       ref: field('string', { minLength: 1, description: 'scroll: scroll this element into view instead of the window.' }),
     }),
   }),
@@ -169,6 +199,17 @@ export const BROWSER_ACTION_CATALOG = Object.freeze({
       url: field('string', { maxChars: 8192, description: 'tabs create: the page to open (default about:blank).' }),
     }),
   }),
+  dialog: Object.freeze({
+    summary: 'Resolve a native browser dialog already open in the selected tab.',
+    effect: 'write',
+    resources: Object.freeze(['browser-target']),
+    retryPolicy: 'never',
+    capabilities: Object.freeze(['page']),
+    fields: Object.freeze({
+      accept: field('boolean', { required: true, description: 'dialog: true to accept, false to dismiss. Decide routine prompts. Ask the user before a consequential decision.' }),
+      prompt_text: field('string', { maxChars: 4096, description: 'dialog: optional text for an accepted JavaScript prompt.' }),
+    }),
+  }),
   wait_for: Object.freeze({
     summary: 'Wait for a condition inside the call’s budget.',
     effect: 'read',
@@ -176,6 +217,10 @@ export const BROWSER_ACTION_CATALOG = Object.freeze({
     retryPolicy: 'safe-read',
     capabilities: Object.freeze(['page', 'accessibility']),
     fields: Object.freeze({
+      timeout_ms: field('integer', { min: 250, max: ACTION_BUDGET.maxMs, description: 'wait_for: maximum milliseconds for this step, capped by the call budget.' }),
+      // 方案 §7.2：给了 ref，条件就是"那个节点现在满足吗"——读它一个，而不是每轮重新收集整棵树。
+      // 不给 ref 时保持原来的完整语义（页面里有没有这句话），所以这个字段是可选的，不是替代品。
+      ref: field('string', { minLength: 1, description: 'wait_for: name a reference and the condition is about that one node (its role/name/value), read directly instead of walking the tree. Without it, the condition is the broader "does any node on the page match".' }),
       condition: field('object', {
         required: true,
         subfields: Object.freeze({
@@ -185,6 +230,17 @@ export const BROWSER_ACTION_CATALOG = Object.freeze({
         }),
         description: 'wait_for: what to wait for — at least one of name/text, or a url substring.',
       }),
+    }),
+  }),
+  wait: Object.freeze({
+    summary: 'Pause inside the call budget. Use wait_for if a text or URL condition is known.',
+    effect: 'read',
+    resources: Object.freeze(['browser-target']),
+    retryPolicy: 'safe-read',
+    capabilities: Object.freeze(['page']),
+    fields: Object.freeze({
+      seconds: field('number', { min: 0.05, max: 30, description: 'wait: seconds to pause (0.05–30, capped by the call budget).' }),
+      ms: field('integer', { min: 50, max: 30_000, description: 'wait: milliseconds to pause (50–30000, alternative to seconds).' }),
     }),
   }),
   state: Object.freeze({

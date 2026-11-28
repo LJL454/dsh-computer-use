@@ -211,7 +211,7 @@ namespace DshUia
 
     /// The engine. C# owns every COM object; PowerShell passes primitives in and gets
     /// dictionaries out, because a COM interface cannot cross that boundary at all.
-    public static class Engine
+    public static partial class Engine
     {
         public const int TreeScope_Element = 1;
         public const int TreeScope_Children = 2;
@@ -273,8 +273,8 @@ namespace DshUia
             "window",
         };
 
-        private static IUIAutomation automation;
-        private static string lastError = "";
+        [ThreadStatic] private static IUIAutomation automation;
+        [ThreadStatic] private static string lastError;
 
         // §7.4 item 7: measure before releasing. Every short-lived COM object this engine hands
         // out is counted, and the ones with a clear scope are released where that scope ends.
@@ -363,8 +363,9 @@ namespace DshUia
         ///
         /// A window always has a control type, so an anonymous root is a client problem and not
         /// a property of the window. One cached read, called once per tree request.
-        public static bool ClientHealthy(long hwnd)
-        {
+        public static bool ClientHealthy(long hwnd) { return DshWorker.UiaCallHost.Run(() => ClientHealthyCore(hwnd),5000); }
+
+        private static bool ClientHealthyCore(long hwnd) {
             try
             {
                 Init();
@@ -558,6 +559,7 @@ namespace DshUia
         {
             Dictionary<string, object> row = new Dictionary<string, object>();
             row["depth"] = depth;
+            row["runtimeId"] = FormatRuntimeId(ReadRuntimeId(element));
             row["name"] = Text(element, UIA_NamePropertyId, live);
             row["controlType"] = ControlTypeName(Number(element, UIA_ControlTypePropertyId, live));
             row["automationId"] = Text(element, UIA_AutomationIdPropertyId, live);
@@ -605,8 +607,11 @@ namespace DshUia
         /// Subtree request makes the provider materialise the whole tree eagerly.
         public static void Walk(long hwnd, int maxDepth, int maxNodes, bool withPatterns, bool skipEmpty,
                                 int maxVisited, out object[] outRows, out int outWalked, out int outSkipped,
-                                out bool outTruncated, out int outMaxQueue, out bool outTraversalTruncated)
-        {
+                                out bool outTruncated, out int outMaxQueue, out bool outTraversalTruncated) { var tuple = DshWorker.UiaCallHost.Run(() => { object[] local_outRows;int local_outWalked;int local_outSkipped;bool local_outTruncated;int local_outMaxQueue;bool local_outTraversalTruncated;WalkCore(hwnd,maxDepth,maxNodes,withPatterns,skipEmpty,maxVisited,out local_outRows,out local_outWalked,out local_outSkipped,out local_outTruncated,out local_outMaxQueue,out local_outTraversalTruncated);return new object[]{local_outRows,local_outWalked,local_outSkipped,local_outTruncated,local_outMaxQueue,local_outTraversalTruncated}; },5000);outRows=(object[])tuple[0];outWalked=(int)tuple[1];outSkipped=(int)tuple[2];outTruncated=(bool)tuple[3];outMaxQueue=(int)tuple[4];outTraversalTruncated=(bool)tuple[5]; }
+
+        private static void WalkCore(long hwnd, int maxDepth, int maxNodes, bool withPatterns, bool skipEmpty,
+                                int maxVisited, out object[] outRows, out int outWalked, out int outSkipped,
+                                out bool outTruncated, out int outMaxQueue, out bool outTraversalTruncated) {
             Init();
             IUIAutomationCacheRequest cache = NewCacheRequest(withPatterns, TreeScope_Element, false);
             IUIAutomationElement root = Root(hwnd, cache);
@@ -750,7 +755,11 @@ namespace DshUia
         /// so no per-node cross-process read happens while filtering.
         public static void Find(long hwnd, int maxNodes, bool withPatterns,
                                 string wantName, string wantType, string wantId, string wantFilter,
-                                out object[] outRows, out bool outTruncated)        {            Init();
+                                out object[] outRows, out bool outTruncated) { var tuple = DshWorker.UiaCallHost.Run(() => { object[] local_outRows;bool local_outTruncated;FindCore(hwnd,maxNodes,withPatterns,wantName,wantType,wantId,wantFilter,out local_outRows,out local_outTruncated);return new object[]{local_outRows,local_outTruncated}; },5000);outRows=(object[])tuple[0];outTruncated=(bool)tuple[1]; }
+
+        private static void FindCore(long hwnd, int maxNodes, bool withPatterns,
+                                string wantName, string wantType, string wantId, string wantFilter,
+                                out object[] outRows, out bool outTruncated) {            Init();
             IUIAutomationCacheRequest cache = NewCacheRequest(withPatterns, TreeScope_Element, false);
             IUIAutomationElement root = Root(hwnd, cache);
 
@@ -806,6 +815,29 @@ namespace DshUia
                 }
             }
 
+            // A single-token filter is equivalent to Name OR AutomationId OR type-name
+            // substring matching. Push it into UIA instead of caching every descendant.
+            // Keep the original post-filter, including its cross-field space semantics.
+            if (wantFilter.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(wantFilter, @"\s"))
+            {
+                IUIAutomationCondition namePart = null, idPart = null, filterPart = null;
+                if (automation.CreatePropertyConditionEx(UIA_NamePropertyId, wantFilter, 3, out namePart) == 0 &&
+                    automation.CreatePropertyConditionEx(UIA_AutomationIdPropertyId, wantFilter, 3, out idPart) == 0 &&
+                    automation.CreateOrCondition(namePart, idPart, out filterPart) == 0)
+                {
+                    for (int typeId = 50000; typeId <= 50040; typeId++)
+                    {
+                        if (ControlTypeName(typeId).IndexOf(wantFilter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        IUIAutomationCondition typePart, combined;
+                        Marshal.ThrowExceptionForHR(automation.CreatePropertyCondition(UIA_ControlTypePropertyId, typeId, out typePart));
+                        Marshal.ThrowExceptionForHR(automation.CreateOrCondition(filterPart, typePart, out combined));
+                        filterPart = combined;
+                    }
+                    IUIAutomationCondition narrowed;
+                    Marshal.ThrowExceptionForHR(automation.CreateAndCondition(condition, filterPart, out narrowed));
+                    condition = narrowed;
+                }
+            }
             IUIAutomationElementArray all;
             int hr = root.FindAllBuildCache(TreeScope_Descendants, condition, cache, out all);
             List<object> rows = new List<object>();
@@ -869,6 +901,7 @@ namespace DshUia
         {
             matched = new object[0];
             error = "";
+            if(transactionTarget!=null){matched=transactionRows;return transactionTarget;}
             try
             {
                 // No cache request on this path, deliberately.
@@ -887,8 +920,7 @@ namespace DshUia
                 if (wantId.Length > 0 || wantClass.Length > 0)
                 {
                     IUIAutomationCondition exact = AnyProperty(new string[][] {
-                        new string[] { "id", wantId },
-                        new string[] { "class", wantClass }
+                        new string[] { wantId.Length > 0 ? "id" : "class", wantId.Length > 0 ? wantId : wantClass }
                     });
                     // Stage 1: does exactly one node carry that identity? One
                     // FindFirst answers unless the window has no such node at all,
@@ -1285,8 +1317,12 @@ namespace DshUia
         public static void LocateText(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
                                       string text, string prefix, string suffix, int attempts,
                                       out int outX, out int outY, out int outWidth, out int outHeight,
-                                      out string outFound, out object[] outMatched, out string outError)
-        {
+                                      out string outFound, out object[] outMatched, out string outError) { if(transactionTarget!=null){ LocateTextCore(hwnd,wantId,wantName,wantType,wantClass,index,text,prefix,suffix,attempts,out outX,out outY,out outWidth,out outHeight,out outFound,out outMatched,out outError);return;} var tuple = DshWorker.UiaCallHost.Run(() => { int local_outX;int local_outY;int local_outWidth;int local_outHeight;string local_outFound;object[] local_outMatched;string local_outError;LocateTextCore(hwnd,wantId,wantName,wantType,wantClass,index,text,prefix,suffix,attempts,out local_outX,out local_outY,out local_outWidth,out local_outHeight,out local_outFound,out local_outMatched,out local_outError);return new object[]{local_outX,local_outY,local_outWidth,local_outHeight,local_outFound,local_outMatched,local_outError}; },5000);outX=(int)tuple[0];outY=(int)tuple[1];outWidth=(int)tuple[2];outHeight=(int)tuple[3];outFound=(string)tuple[4];outMatched=(object[])tuple[5];outError=(string)tuple[6]; }
+
+        private static void LocateTextCore(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
+                                      string text, string prefix, string suffix, int attempts,
+                                      out int outX, out int outY, out int outWidth, out int outHeight,
+                                      out string outFound, out object[] outMatched, out string outError) {
             outX = 0; outY = 0; outWidth = 0; outHeight = 0;
             outFound = "";
             outMatched = new object[0];
@@ -1330,8 +1366,11 @@ namespace DshUia
         /// line is what carries geometry.
         public static void ReadCaret(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
                                      out bool outActive, out string outLine, out int outX, out int outY, out int outWidth, out int outHeight,
-                                     out object[] outMatched, out string outError)
-        {
+                                     out object[] outMatched, out string outError) { var tuple = DshWorker.UiaCallHost.Run(() => { bool local_outActive;string local_outLine;int local_outX;int local_outY;int local_outWidth;int local_outHeight;object[] local_outMatched;string local_outError;ReadCaretCore(hwnd,wantId,wantName,wantType,wantClass,index,out local_outActive,out local_outLine,out local_outX,out local_outY,out local_outWidth,out local_outHeight,out local_outMatched,out local_outError);return new object[]{local_outActive,local_outLine,local_outX,local_outY,local_outWidth,local_outHeight,local_outMatched,local_outError}; },5000);outActive=(bool)tuple[0];outLine=(string)tuple[1];outX=(int)tuple[2];outY=(int)tuple[3];outWidth=(int)tuple[4];outHeight=(int)tuple[5];outMatched=(object[])tuple[6];outError=(string)tuple[7]; }
+
+        private static void ReadCaretCore(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
+                                     out bool outActive, out string outLine, out int outX, out int outY, out int outWidth, out int outHeight,
+                                     out object[] outMatched, out string outError) {
             outActive = false;
             outLine = "";
             outX = 0; outY = 0; outWidth = 0; outHeight = 0;
@@ -1417,8 +1456,12 @@ namespace DshUia
         public static Dictionary<string, object> ReadTextObservation(long hwnd, string wantId, string wantName, string wantType,
                                                                     string wantClass, int index, bool useFocused,
                                                                     bool wantFocused, bool wantSelection, bool wantDocument,
-                                                                    int maxChars)
-        {
+                                                                    int maxChars) { return DshWorker.UiaCallHost.Run(() => ReadTextObservationCore(hwnd,wantId,wantName,wantType,wantClass,index,useFocused,wantFocused,wantSelection,wantDocument,maxChars),5000); }
+
+        private static Dictionary<string, object> ReadTextObservationCore(long hwnd, string wantId, string wantName, string wantType,
+                                                                    string wantClass, int index, bool useFocused,
+                                                                    bool wantFocused, bool wantSelection, bool wantDocument,
+                                                                    int maxChars) {
             Dictionary<string, object> result = new Dictionary<string, object>();
             result["status"] = "";
             result["note"] = "";
@@ -1605,53 +1648,65 @@ namespace DshUia
             return value.Substring(0, cut);
         }
 
-        /// Read an element's document text. The 4000-character ceiling and the
-        /// truncated flag match the managed path exactly: the model gets the same
-        /// answer whichever engine produced it.
+        /// Read bounded document endpoints; the middle and its total size are never fetched.
         public static void ReadText(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
                                     out string outText, out bool outTruncated, out object[] outMatched, out string outError)
         {
-            outText = "";
-            outTruncated = false;
-            outMatched = new object[0];
-            outError = "";
-            try
-            {
-                Init();
-                IUIAutomationElement target = Resolve(hwnd, wantId, wantName, wantType, wantClass, index, out outMatched, out outError);
-                if (target == null) return;
-                object rawPattern;
-                if (target.GetCurrentPattern(UIA_TextPatternId, out rawPattern) != 0 || !(rawPattern is IUIAutomationTextPattern))
-                {
-                    // No text provider. Older controls still carry their content in the
-                    // MSAA bridge, and a read the caller asked for is worth answering
-                    // from there rather than failing.
-                    outText = LegacyText(target);
-                    if (outText.Length == 0)
-                    {
-                        outError = "the matched element does not support TextPattern, so its text cannot be read or selected (try ValuePattern through get_value instead)";
-                    }
-                    return;
+            string strategy = DshWorker.TextRequest.Range ?? "both";
+            string expected=DshWorker.TextRequest.ExpectedRuntimeId ?? "";
+            int limit = DshWorker.TextRequest.MaxChars <= 0 ? 20000 : DshWorker.TextRequest.MaxChars;
+            outText = ""; outTruncated = false; outMatched = new object[0]; outError = "";
+            var value = DshWorker.UiaCallHost.Run(() => ReadBoundedText(hwnd, wantId, wantName, wantType, wantClass, index, strategy, limit, expected), 5000);
+            outText = (string)value[0]; outTruncated = (bool)value[1]; outMatched = (object[])value[2];
+        }
+
+        private static object[] ReadBoundedText(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index, string strategy, int limit, string expected)
+        {
+            Init(); object[] matched; string error="";
+            IUIAutomationElement target;
+            if(expected!=""){target=TransactionElement(hwnd,expected);matched=new object[]{Row(target,0,false,true)};}
+            else target=Resolve(hwnd, wantId, wantName, wantType, wantClass, index, out matched, out error);
+            if(target == null) throw new InvalidOperationException(error);
+            object raw = null; IUIAutomationTextRange doc = null, head = null, tail = null;
+            try {
+                if(expected!="" && FormatRuntimeId(ReadRuntimeId(target))!=expected)throw new InvalidOperationException("[WRITER_TARGET_CHANGED]");
+                Marshal.ThrowExceptionForHR(target.GetCurrentPattern(UIA_TextPatternId, out raw));
+                var pattern = raw as IUIAutomationTextPattern;
+                if(pattern == null) throw new InvalidOperationException("[BOUNDED_TEXT_UNSUPPORTED] TextPattern required; unbounded legacy/value fallback refused");
+                Marshal.ThrowExceptionForHR(pattern.GetDocumentRange(out doc));
+                int first = strategy == "both" ? (limit+1)/2 : limit, last = strategy == "both" ? limit/2 : limit;
+                int moved, comparison; string a = "", b = "";bool croppedChars=false;
+                if(strategy != "tail") {
+                    Marshal.ThrowExceptionForHR(doc.Clone(out head));
+                    Marshal.ThrowExceptionForHR(head.MoveEndpointByRange(1, doc, 0));
+                    Marshal.ThrowExceptionForHR(head.MoveEndpointByUnit(1, 0, first, out moved));
+                    Marshal.ThrowExceptionForHR(head.GetText(first+1, out a)); a = a ?? "";
+                    if(a.Length>first){a=a.Substring(0,first);croppedChars=true;}
+                    if(a.Length>0 && Char.IsHighSurrogate(a[a.Length-1])){a=a.Substring(0,a.Length-1);croppedChars=true;}
                 }
-                IUIAutomationTextPattern pattern = (IUIAutomationTextPattern)rawPattern;
-                IUIAutomationTextRange document;
-                Marshal.ThrowExceptionForHR(pattern.GetDocumentRange(out document));
-                string text;
-                Marshal.ThrowExceptionForHR(document.GetText(4001, out text));
-                text = text ?? "";
-                if (text.Length > 4000)
-                {
-                    outText = text.Substring(0, 4000);
-                    outTruncated = true;
+                if(strategy != "head") {
+                    Marshal.ThrowExceptionForHR(doc.Clone(out tail));
+                    Marshal.ThrowExceptionForHR(tail.MoveEndpointByRange(0, doc, 1));
+                    if(last > 0) Marshal.ThrowExceptionForHR(tail.MoveEndpointByUnit(0, 0, -last, out moved));
+                    // Character units may contain a UTF-16 surrogate pair. Still transfer only a bounded suffix.
+                    Marshal.ThrowExceptionForHR(tail.GetText(last*2+1, out b)); b = b ?? "";
+                    if(b.Length > last*2) throw new InvalidOperationException("[BOUNDED_TEXT_UNSUPPORTED] provider does not expose bounded character units at the document end");
+                    if(b.Length>last){b=b.Substring(b.Length-last);croppedChars=true;}
+                    if(b.Length>0 && Char.IsLowSurrogate(b[0])){b=b.Substring(1);croppedChars=true;}
                 }
-                else
-                {
-                    outText = text;
+                bool truncated;
+                if(strategy == "head") { Marshal.ThrowExceptionForHR(head.CompareEndpoints(1,doc,1,out comparison)); truncated=comparison<0; }
+                else if(strategy == "tail") { Marshal.ThrowExceptionForHR(tail.CompareEndpoints(0,doc,0,out comparison)); truncated=comparison>0; }
+                else {
+                    Marshal.ThrowExceptionForHR(head.CompareEndpoints(1,tail,0,out comparison));
+                    truncated=comparison<0;
+                    if(!truncated) { string all; Marshal.ThrowExceptionForHR(doc.GetText(limit+1,out all));if((all??"").Length<=limit)return new object[]{all ?? "",false,matched};truncated=true; }
                 }
-            }
-            catch (Exception error)
-            {
-                outError = error.Message;
+                truncated=truncated||croppedChars;
+                string value = strategy == "head" ? a : strategy == "tail" ? b : a + "\n[... middle omitted; total length not read ...]\n" + b;
+                return new object[]{value,truncated,matched};
+            } finally {
+                foreach(object item in new object[]{head,tail,doc,raw,target}) if(item != null && Marshal.IsComObject(item)) { try { Marshal.ReleaseComObject(item); } catch { } }
             }
         }
 
@@ -1712,6 +1767,29 @@ namespace DshUia
         /// the host maps a failure to its stable code by matching those phrases, so a
         /// different sentence here would silently turn ELEMENT_UNAVAILABLE into an
         /// uncoded error.
+        /// <summary>
+        /// Resolve the element an action would hit, **without dispatching anything**（方案 P1-4 的 R4）.
+        /// Same private resolver as <see cref="Act"/>, so a dry answer and a real action cannot disagree
+        /// about which element they mean.
+        /// </summary>
+        public static void Dry(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
+                               out object[] outMatched, out string outError) { var tuple = DshWorker.UiaCallHost.Run(() => { object[] local_outMatched;string local_outError;DryCore(hwnd,wantId,wantName,wantType,wantClass,index,out local_outMatched,out local_outError);return new object[]{local_outMatched,local_outError}; },5000);outMatched=(object[])tuple[0];outError=(string)tuple[1]; }
+
+        private static void DryCore(long hwnd, string wantId, string wantName, string wantType, string wantClass, int index,
+                               out object[] outMatched, out string outError) {
+            outMatched = new object[0];
+            outError = "";
+            try
+            {
+                Init();
+                Resolve(hwnd, wantId, wantName, wantType, wantClass, index, out outMatched, out outError);
+            }
+            catch (Exception problem)
+            {
+                outError = problem.GetType().Name + ": " + problem.Message;
+            }
+        }
+
         public static void Act(long hwnd, string action,
                                string wantId, string wantName, string wantType, string wantClass, int index,
                                string value, out object[] outMatched, out string outValue, out bool outWrote, out string outError)
@@ -1723,7 +1801,10 @@ namespace DshUia
             try
             {
                 Init();
-                IUIAutomationElement target = Resolve(hwnd, wantId, wantName, wantType, wantClass, index, out outMatched, out outError);
+                IUIAutomationElement target;
+                if(transactionTarget!=null){target=transactionTarget;outMatched=transactionRows;}
+                else {target = Resolve(hwnd, wantId, wantName, wantType, wantClass, index, out outMatched, out outError); }
+
                 if (target == null) return;
 
                 bool reading = action == "get_value";
@@ -1744,8 +1825,7 @@ namespace DshUia
                     }
                     case "set_value":
                     {
-                        IUIAutomationValuePattern pattern = Pattern<IUIAutomationValuePattern>(target, UIA_ValuePatternId, "ValuePattern.SetValue");
-                        Marshal.ThrowExceptionForHR(pattern.SetValue(value));
+                        SetCurrentValue(target,value);
                         outValue = value;
                         break;
                     }
