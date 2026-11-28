@@ -4,6 +4,14 @@ DeepSeek Harness 的 Windows 电脑操作插件。支持截图、键鼠、剪贴
 
 ## 安装
 
+### DSH 自定义插件市场
+
+在 DeepSeek Harness 的「设置 → 实验性功能」启用「自定义插件市场」。打开插件市场的「发现」页，添加下面的源地址，然后搜索「电脑操作」安装。
+
+[https://ljl454.github.io/dsh-computer-use/index.json](https://ljl454.github.io/dsh-computer-use/index.json)
+
+### npm
+
 适用于 Windows 10/11 x64 的 DeepSeek Harness 桌面版。先完整退出 DeepSeek Harness，再运行以下命令，安装后重新打开。
 
 ```powershell
