@@ -2,6 +2,10 @@
 
 在 DeepSeek Harness 的「设置 → 实验性功能」启用「自定义插件市场」，然后在插件市场的「发现」页添加源 `https://ljl454.github.io/dsh-computer-use/index.json`。搜索「电脑操作」即可安装或更新，随后按提示重启 DSH。
 
+## 3.1.1 应用后台配置与弹窗防遮挡
+
+应用后台未就绪时，「后台自动」继续以无头浏览器处理网页，桌面写入经主桌面审批。在「设置 → 电脑控制插件 → 常规与权限」可检测和配置应用后台。子会话守卫在应用任务期间处理遮挡目标窗口的异进程弹窗，人工接管时暂停。
+
 ## 3.1.0 后台应用光标和版本检查
 
 默认执行模式为「后台（自动）」。网页使用无头浏览器并在宿主侧栏查看。已接入的 Windows 应用通过 computer_app_session 在本机独立子会话启动，由任务栏查看器观察。画图与记事本使用同一套窗口身份核对、通用键鼠和人工接管，IDLE 使用专用文本输入、保存和交付。
@@ -33,8 +37,8 @@
 DeepSeek Harness（DSH）的电脑操作能力：截图、鼠标、键盘、剪贴板、窗口与 UI Automation、应用启动、
 批量动作，以及输入框工具栏里的「电脑操作」开关。
 
-**3.1.0** · Windows 10/11 x64 · DSH `>=0.2.1-rc.2 <0.3.0` · Node `>=20`
-[3.1.0 版本说明](#310-后台应用光标和版本检查) · [完整变更](CHANGELOG.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454) · [Release](https://github.com/LJL454/dsh-computer-use/releases)
+**3.1.1** · Windows 10/11 x64 · DSH `>=0.2.1-rc.2 <0.3.0` · Node `>=20`
+[3.1.1 版本说明](#311-应用后台配置与弹窗防遮挡) · [完整变更](CHANGELOG.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454) · [Release](https://github.com/LJL454/dsh-computer-use/releases)
 
 > **两个名字**：仓库里的包名是 `@local/dsh-computer-use`（源码身份），发布到 npm 的名字是
 > `dsh-computer-use-ljl454`。npm 包在打包时会把 `package.json`、`cordis.patch.yml`、presets 里的名字
@@ -46,7 +50,7 @@ DeepSeek Harness（DSH）的电脑操作能力：截图、鼠标、键盘、剪�
 
 ### 方式一：npm（已发布的旧构建）
 
-本次原生后端构建保持 1.50.1，尚未发布到 npm；同名同版本不能覆盖。安装本次构建请使用随交付提供的本地 TGZ，或下方的源码目录方式。
+3.1.1 候选包可通过随交付提供的本地 TGZ 或下方的源码目录安装。以下 npm 命令以已发布的 1.50.1 为例。
 
 ```powershell
 # 装进 DSH 的 profile（把桌面能力交给宿主管理）

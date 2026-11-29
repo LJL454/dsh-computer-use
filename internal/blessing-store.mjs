@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 export const BLESSING_DEFAULTS = Object.freeze({
   enabled: true,
   petSync: true,
+  devMode: false,
   seen: Object.freeze({}),
   unlockedFestivals: Object.freeze([]),
 });
@@ -11,6 +12,7 @@ export const BLESSING_DEFAULTS = Object.freeze({
 function sanitizeState(raw, prior = BLESSING_DEFAULTS) {
   const enabled = typeof raw?.enabled === 'boolean' ? raw.enabled : prior.enabled;
   const petSync = typeof raw?.petSync === 'boolean' ? raw.petSync : prior.petSync;
+  const devMode = typeof raw?.devMode === 'boolean' ? raw.devMode : prior.devMode;
   const seen = {};
   const sourceSeen = raw?.seen && typeof raw.seen === 'object' && !Array.isArray(raw.seen) ? raw.seen : prior.seen;
   for (const [key, value] of Object.entries(sourceSeen)) {
@@ -22,7 +24,7 @@ function sanitizeState(raw, prior = BLESSING_DEFAULTS) {
   const unlockedFestivals = [...new Set(
     sourceUnlocked.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim().slice(0, 64)),
   )].slice(0, 200);
-  return { enabled, petSync, seen, unlockedFestivals };
+  return { enabled, petSync, devMode, seen, unlockedFestivals };
 }
 
 export function createBlessingStore(filePath) {
@@ -57,12 +59,14 @@ export function createBlessingStore(filePath) {
     get current() { return structuredClone(current); },
     get enabled() { return current.enabled; },
     get petSync() { return current.petSync; },
+    get devMode() { return current.devMode; },
     isSeen(key) { return Object.hasOwn(current.seen, String(key ?? '')); },
     saveConfig(patch = {}) {
       const next = sanitizeState({
         ...current,
         enabled: typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled,
         petSync: typeof patch.petSync === 'boolean' ? patch.petSync : current.petSync,
+        devMode: typeof patch.devMode === 'boolean' ? patch.devMode : current.devMode,
       }, current);
       return persist(next);
     },

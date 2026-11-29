@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { childSessionError } from './child-session-readiness.mjs';
 
 const failure = (reason, code = 'ENV_UNSUPPORTED') => ({ ok: false, code, reason });
 const signInWaitMs = 5 * 60_000;
@@ -169,8 +170,8 @@ export function createChildSessionProvisioner({
       await close();
       if (signal?.aborted) return failure('任务已取消', 'ENV_CANCELLED');
       if (interactive && timedOut) return failure('等待 Windows 登录超时', 'ENV_SIGN_IN_TIMEOUT');
-      if (diagnostic === 'WTS_SIGN_IN_CANCELLED') return failure('已取消 Windows 登录，后台应用未启动', 'ENV_CANCELLED');
-      return failure(diagnostic || '没有建立可验证的 Windows 子会话');
+      if (diagnostic === 'WTS_SIGN_IN_CANCELLED') return failure(diagnostic, 'ENV_CANCELLED');
+      return failure(diagnostic || (timedOut ? 'WTS_LOCAL_CONNECTION_TIMEOUT' : '没有建立可验证的 Windows 子会话'));
     } catch (error) {
       try { await close(); } catch (cleanup) { return failure(cleanup.message); }
       return failure(error.message);
@@ -227,5 +228,11 @@ export function createChildSessionProvisioner({
     disposed = true;
     await dropWarm();
   }
-  return { start, dispose, hasWarmSession: () => Boolean(warm && warm.isAlive()) };
+  return {
+    async start(options) {
+      const result = await start(options);
+      return result.ok ? result : { ...result, reason: childSessionError(result.reason) };
+    },
+    dispose, hasWarmSession: () => Boolean(warm && warm.isAlive()),
+  };
 }

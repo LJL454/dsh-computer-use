@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-computer-use",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "license": "MIT",
   "author": "LJL454 <134773405+LJL454@users.noreply.github.com>",
   "type": "module",
@@ -119,7 +119,11 @@
     "native/child-session-connector/build/child-session-connector.exe",
     "native/child-session-connector/build/ChildSessionSignIn.exe",
     "native/app-viewer/build/app-viewer.exe",
+    "native/child-session-setup",
     "native/app-streamer/Program.cs",
+    "native/app-streamer/ChildWindowGuard.cs",
+    "native/app-streamer/H264Encoder.cs",
+    "native/app-streamer/DirectInput.cs",
     "native/app-streamer/build.mjs",
     "native/app-streamer/build/app-streamer.exe"
   ],

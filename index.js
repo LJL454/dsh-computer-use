@@ -117,6 +117,7 @@ import { createAppSessions } from './internal/app-session.mjs';
 import { resolveWin32App } from './internal/background-apps.mjs';
 import { isBackgroundGuiRequest, isBackgroundLaunchRequest, blocksBackgroundShell } from './internal/background-shell-guard.mjs';
 import { createAppSessionTool } from './internal/app-session-tool.mjs';
+import { createChildSessionReadiness, shouldAdvertiseAppBackground, shouldUseForegroundFallback } from './internal/child-session-readiness.mjs';
 import { gateForeground, needsMainDesktop, surfaceFor, foregroundRefusal, foregroundOutput, markForegroundReceipt, dispatchRefusal, modeAvailability } from './internal/background-gate.mjs';
 // 第二阶段：无头实例生命周期、CDP 探针、严格派发许可、子会话能力探针。
 import { createHeadlessInstances } from './internal/headless-instance.mjs';
@@ -742,12 +743,27 @@ export function apply(ctx, config = {}) {
     const attempt = isolatedAppTasks.get(owner);
     return attempt?.taskId === taskIdOf(exec) ? attempt : null;
   }
+  const childSessionReadiness = createChildSessionReadiness({
+    exe: join(PACKAGE_ROOT, 'native', 'child-session-setup', 'build', 'child-session-setup.exe'),
+    onChange: () => {
+      visibility.syncAll();
+      ctx.emit?.('system-prompt/change');
+    },
+  });
+  const appBackgroundReady = () => childSessionReadiness.current().status === 'ready';
+  function desktopFallback(exec) {
+    const attempt = appTaskFor(exec);
+    return shouldUseForegroundFallback(modes?.mode(exec?.agent?.session?.id), childSessionReadiness.current().status,
+      attempt?.opening || (attempt?.environmentId && idlePilot.owns(attempt.environmentId)));
+  }
   function forceBackgroundFor(exec) {
+    if (modes?.mode(exec?.agent?.session?.id) === 'legacy') return false;
     return isBackgroundGuiRequest(backgroundRequestText(exec)) || !!appTaskFor(exec);
   }
   function backgroundRouteIssue(exec, name, args) {
     if (!name.startsWith('computer_') && name !== 'app_launch') return null;
     if (surfaceFor(name) !== 'desktop') return null;
+    if (modes?.mode(exec?.agent?.session?.id) === 'legacy' || desktopFallback(exec)) return null;
     if ((name === 'computer_launch' || name === 'app_launch') && args?.foreground !== true) return null;
     const attempt = appTaskFor(exec);
     if (!attempt && !isBackgroundLaunchRequest(backgroundRequestText(exec))) return null;
@@ -762,7 +778,9 @@ export function apply(ctx, config = {}) {
     const isolatedLaunch = isBackgroundLaunchRequest(backgroundRequestText(exec)) || !!appTaskFor(exec);
     if (blocksBackgroundShell(exec.name, exec.arguments, isolatedLaunch) && forceBackgroundFor(exec)) {
       return {
-        reason:'本轮应用用 computer_app_session，网页用无头 computer_browser。保存后台应用截图可传 computer_app_session 的 watch 与 save_path。',
+        reason: desktopFallback(exec)
+          ? '网页使用无头 computer_browser。桌面应用使用电脑操作工具，首次写入会向用户请求主桌面许可。'
+          : '本轮应用用 computer_app_session，网页用无头 computer_browser。保存后台应用截图可传 computer_app_session 的 watch 与 save_path。',
         info:{name:'BackgroundGuiToolGuard',code:'BACKGROUND_GUI_SHELL_BLOCKED'},
       };
     }
@@ -783,6 +801,9 @@ export function apply(ctx, config = {}) {
         }
         if (!isAppBackground(resolved.mode)) {
           return '当前会话处于「网页后台」模式：网页使用无头 computer_browser（省略 profile_mode 即默认 persistent 持久保存登录与 Cookie，除非用户明确要求无痕/清空否则勿传 temporary）。不要调用 computer_app_session；仅在确需使用主桌面时走当前对话的前台批准。';
+        }
+        if (resolved.mode === 'background' && !appBackgroundReady()) {
+          return '当前为「后台自动」。网页用无头 computer_browser，默认保留浏览器资料。桌面应用直接用 computer_launch、computer_windows、computer_ui、computer_ui_action 或 computer_actions。观察自动放行，首次写入由系统向用户请求主桌面许可。获本任务持续许可后可合并连续确定的步骤。暂不调用 computer_app_session。';
         }
         return '后台应用使用 computer_app_session(op=open, app=应用名)，省略 diagnostics。只在返回已核验的 environmentId 后用同一工具 watch/step；不能用 computer_windows、computer_ui_action 或最小化的主桌面窗口代替。网页使用无头 computer_browser（省略 profile_mode 即默认 persistent 持久保存登录与 Cookie，除非用户明确要求无痕/清空否则勿传 temporary）。后台资料默认保留，主桌面原实例保留。后台失败请如实报告。仅在确需使用主桌面时走当前对话的前台批准。';
       },
@@ -831,7 +852,7 @@ export function apply(ctx, config = {}) {
     deniedToolsForAgent: agent => {
       if (!modes) return [];
       const currentMode = modes.mode(agent?.session?.id);
-      return isAppBackground(currentMode) ? [] : ['computer_app_session'];
+      return shouldAdvertiseAppBackground(currentMode, childSessionReadiness.current().status) ? [] : ['computer_app_session'];
     },
     logger: ctx.logger,
     onSessionDisposed: (sessionId) => {
@@ -3215,7 +3236,7 @@ export function apply(ctx, config = {}) {
     const needsPermission = strict && needsMainDesktop({ tool, args, kind }).required;
     const persistentApproval = needsPermission && foregroundApprovals.summary(sessionId).grants
       .some(grant => grant.taskId === taskId && grant.generation === generation);
-    if (needsPermission && (taskId === 'task' || (args?.steps?.length > 1 && !persistentApproval))) {
+    if (needsPermission && (taskId === 'task' || (args?.steps?.length > 1 && !persistentApproval && !desktopFallback(exec)))) {
       throw Object.assign(new Error('前台操作需要绑定当前任务，以单步派发。'), { code: 'FOREGROUND_STEP_REQUIRED', delivery: 'not_sent' });
     }
     const step = args?.steps?.[0];
@@ -3244,6 +3265,7 @@ export function apply(ctx, config = {}) {
       approvals: foregroundApprovals,
       forceBackground,
       backgroundFailure: appTaskFor(exec)?.foregroundReason,
+      foregroundReason: desktopFallback(exec) ? '本机应用后台暂不可用，可在「设置 → 电脑控制插件 → 常规与权限」查看环境状态' : '',
       sessionId,
       taskId: foregroundTaskOf(exec),
       generation,
@@ -3293,6 +3315,8 @@ export function apply(ctx, config = {}) {
     const mode = modes.resolve(id);
     if (!mode.strictBackground && !forceBackgroundFor(exec)) return null;
     if (args?.foreground === true) return null;
+    if (mode.mode === 'background') await childSessionReadiness.read();
+    if (desktopFallback(exec)) return null;
     if (!isAppBackground(mode.mode)) {
       return {status:'unsupported', note:'这轮要求后台应用操作。请使用当前会话的「后台（自动）」或「应用后台」模式。'};
     }
@@ -5932,6 +5956,7 @@ export function apply(ctx, config = {}) {
         return holder;
       },
       tryAcquire(kind, sessionId, opening = false) {
+        if (childSessionReadiness.disabling) return false;
         if (holder && isStale()) holder = null;
         if (holder && (holder.kind !== kind || holder.sessionId !== sessionId)) return false;
         holder = { kind, sessionId, opening };
@@ -6406,7 +6431,8 @@ export function apply(ctx, config = {}) {
     return str;
   }
   async function tryLaunchChildGpuBrowser({ key, launchGeneration, resolved, startArgs, budget, signal }) {
-    if (process.platform !== 'win32' || config?.backgroundBrowserEngine === 'headless' || !existsSync(streamerExe)) {
+    if (process.platform !== 'win32' || config?.backgroundBrowserEngine === 'headless' || !existsSync(streamerExe) ||
+        (await childSessionReadiness.read()).status !== 'ready') {
       return null;
     }
     if (!childSessionLease.tryAcquire('browser', key, true)) {
@@ -6696,6 +6722,7 @@ export function apply(ctx, config = {}) {
       // 回收失败不该影响插件启动：留着记录，等下一次 recycle 或人工处理。
     }
   });
+  ctx.effect(() => deferStartupWork(() => childSessionReadiness.read(), 0), 'computer-use: application background readiness');
   async function identifyManagedBrowser(plan, profileEndpoint, signal) {
     if (!profileEndpoint?.endpoint || !BROWSER_CAPABLE) return null;
     const { discoverEndpoint } = await loadBrowserRuntime();
@@ -7297,7 +7324,7 @@ export function apply(ctx, config = {}) {
     ctx, config, name, VERSION, WORKER_PROTOCOL, REQUIRED_WORKER_CAPABILITIES, ROUTE, shotRoot, actionTimeoutMs, imageDetailDefault, autoScaleForCapture, appPolicy, instanceId, sessions, isEnabled, execution, endIndicatorScope, withCaptureExclusion, captureService, lifecycle, artifacts, writeLease, writeLog, modes, taskIdOf, windowMemory, guardWindow, refs, hostFrames, hostElements, elementAuthorityMode, captureCache, observationLanes, registryMode, restartBackend, requireGrant, metrics, windowSnapshots, assertFrameUsable, mouseGlideEnabled, foregroundCursor, foregroundGlideSteps, glideForegroundCursor, dispatchFrameAction, mintElementTokens, nextReusedFrameId, noteFrameGeometry, callContextOf, registeredToolNames, defineGatedTracedTool, withInteractionPreset, safeRegister, PROFILE_COOLDOWN_MS, capabilityForHwnd, capabilityNote, targetHwndFor, registerDeliverable, enforceAppPolicy, call, cancelSessionCalls, stopChildren, revokeSession, capture, reportAttachment, markObservation, normalizeTextTarget, managedBrowsers, headless, taskbarViews, childSessionLease, headlessCloseHooks, isProcessAlive, defaultProfileRoot, persistentProfileIdentityFor, browserStreamHub, tryLaunchChildGpuBrowser, closeManagedHeadless, openHeadlessViewer, identifyManagedBrowser, managedBrowserFor, browserWindowStore, browserWindowOp, browserSessionFor, disposeBrowserSessionsFor, eyeCheckForGame,
   });
   if (typeof ctx.tools?.register === 'function') {
-    backgroundAppTool = defineGatedTracedTool(createAppSessionTool({ appSessions: appSessionsWired, modes, taskIdOf, ops: environmentOpsWired, stepRunner: runStep, resolveGuest }));
+    backgroundAppTool = defineGatedTracedTool(createAppSessionTool({ appSessions: appSessionsWired, modes, taskIdOf, ops: environmentOpsWired, stepRunner: runStep, resolveGuest, readiness: childSessionReadiness }));
     safeRegister(backgroundAppTool);
   }
 
@@ -7427,6 +7454,7 @@ export function apply(ctx, config = {}) {
     // 后台执行模式：模式、代次与能力表。`app.stepGate` 恒为 false 是桌面 v5 的事实，写在这里是为了让
     // 面板与客户端不必猜；`desktop.escCapture` 为 false 表示纯后台任务不建立主桌面的 Esc 捕获范围。
     mode: modes.snapshot(sessionId),
+    appBackground: childSessionReadiness.current(),
     // 能力表 + 当前模式的**限制清单**：开一个后台模式时，用户应该看得见它还没做到什么。
     // `endpointStrictness` 回答"严格模式下为什么连不上"：缺本会话记录时这里会给出原因与被跳过的来源。
     background: {
@@ -7649,6 +7677,8 @@ export function apply(ctx, config = {}) {
   // control, and a profile that gains or replaces its web server re-registers
   // these routes without restarting the plugin.
   mountWebRoutes({
+    childSessionReadiness,
+    childSessionLease,
     state: rtState,
     ctx, config, VERSION, ROUTE, SUPPORTED, UNSUPPORTED_REASON, readJsonBody, sendJson, instance, releaseCheck, host, updates, defaultEnabled, visualPreferences, subagentPolicy, startTimeoutMs, sessions, lineageFor, isEnabled, visibility, execution, indicatorEnabled, indicatorExePath, indicatorExeSource, pet, blessings, companionRequested, ensureIndicator, applyCompanionPreferences, refreshIndicator, deliverables, deliveryHealthCache, artifacts, confirmations, actionDecision, hostAuthority, approvals, queryTickets, registryEpochNow, writeLease, writeLog, modes, foregroundDialogs, withdrawForeground, foregroundApprovals, observer, observerReport, registryMode, identityCache, ensureBackend, warmBackend, requireEvidenceTicket, registrationFailures, registeredToolNames, runtimeSummary, call, stopChildren, revokeSession, acceptance, taskbarViews, connectorExe, appStreamHub, idlePilot, browserStreamHub, streamWs, closeManagedHeadless, disposeBrowserSessionsFor, verifyIdentity, statePayload,
   });

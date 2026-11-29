@@ -367,6 +367,8 @@ internal sealed class FramePump : IDisposable
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr order, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
@@ -387,6 +389,7 @@ internal sealed class FramePump : IDisposable
     private readonly object frameLock = new object();
     private readonly Stack<byte[]> buffers = new Stack<byte[]>(3);
     private readonly DirectInputController directInput = new DirectInputController();
+    private readonly ChildWindowGuard guard = new ChildWindowGuard(FocusTaskWindow);
     private byte[] writeScratch = new byte[262144];
     private StreamConfig config = new StreamConfig();
     private PixelFrame latestJpeg;
@@ -445,6 +448,27 @@ internal sealed class FramePump : IDisposable
                         FocusTaskWindow(targetPid, targetProc);
                         continue;
                     }
+                    if (cmd == "guard" || cmd == "clearPoint" || cmd == "sweep")
+                    {
+                        bool ok = true;
+                        if (cmd == "guard")
+                        {
+                            int pid = Dimension(op, "pid", 0, 0, int.MaxValue);
+                            string process = op.ContainsKey("process") ? Convert.ToString(op["process"]) : "";
+                            ok = guard.Configure(pid, process, !op.ContainsKey("enabled") || Convert.ToBoolean(op["enabled"]));
+                        }
+                        else if (cmd == "clearPoint")
+                        {
+                            ok = op.ContainsKey("x") && op.ContainsKey("y") && guard.ClearPoint(Convert.ToInt32(op["x"]), Convert.ToInt32(op["y"]));
+                        }
+                        else guard.SweepForCapture();
+                        if (op.ContainsKey("requestId"))
+                        {
+                            var bytes = Encoding.UTF8.GetBytes(json.Serialize(new { guardRequestId = op["requestId"], ok = ok, suppressedPopups = guard.Suppressed }));
+                            WriteRaw(3, 0, 0, 0, bytes, bytes.Length);
+                        }
+                        continue;
+                    }
 
                     var old = Volatile.Read(ref config);
                     bool manual = op.ContainsKey("manual") ? Convert.ToBoolean(op["manual"]) : old.Manual;
@@ -466,6 +490,8 @@ internal sealed class FramePump : IDisposable
                         CropH = Dimension(op, "cropH", old.CropH, 0, 16384),
                     };
                     directInput.SetEnabled(next.Manual && next.Running);
+                    if (op.ContainsKey("guardPaused")) guard.SetManual(Convert.ToBoolean(op["guardPaused"]));
+                    else if (op.ContainsKey("manual")) guard.SetManual(next.Manual);
                     if (cmd == "resume" || next.Width != old.Width || next.Height != old.Height || next.High != old.High)
                         Interlocked.Exchange(ref forceKeyframeFlag, 1);
                     Volatile.Write(ref config, next);
@@ -478,7 +504,7 @@ internal sealed class FramePump : IDisposable
         finally { Stop(); }
     }
 
-    private static void FocusTaskWindow(int targetPid, string targetProcess)
+    private static void FocusTaskWindow(int targetPid, string targetProcess, bool center = false)
     {
         if (targetPid <= 0 && String.IsNullOrWhiteSpace(targetProcess)) return;
         string expectedName = (targetProcess ?? "").Trim();
@@ -525,6 +551,18 @@ internal sealed class FramePump : IDisposable
         IntPtr target = bestPidHwnd != IntPtr.Zero ? bestPidHwnd : bestNameHwnd;
         if (target == IntPtr.Zero) return;
         if (IsIconic(target)) ShowWindowAsync(target, 9); // SW_RESTORE
+        else if (center && !IsZoomed(target))
+        {
+            WinRect rect;
+            if (GetWindowRect(target, out rect))
+            {
+                var area = System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
+                int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+                if (width <= area.Width && height <= area.Height)
+                    SetWindowPos(target, IntPtr.Zero, area.Left + (area.Width - width) / 2,
+                        area.Top + (area.Height - height) / 2, 0, 0, 0x0015);
+            }
+        }
         IntPtr fg = GetForegroundWindow();
         uint curTid = GetCurrentThreadId();
         uint fgPid;
@@ -892,6 +930,7 @@ internal sealed class FramePump : IDisposable
 
     public void Dispose()
     {
+        guard.Dispose();
         Stop();
     }
 }

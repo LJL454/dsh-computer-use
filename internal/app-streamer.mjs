@@ -50,11 +50,17 @@ export function startAppStreamer(exe, sessionId, { onFrame, onBounds, onExit, lo
   const closed = new Promise(resolve => child.once('close', resolve));
   let timer;
   const snapshotWaiters = [];
+  const guardWaiters = new Map();
+  let nextGuardRequest = 0;
 
   child.stderr.on('data', bytes => logger?.debug?.('computer-use: app streamer %s', bytes.toString().trim()));
   const feed = appStreamPackets((type, flags, width, height, bytes) => {
     if (type === 3) {
       const bounds = JSON.parse(bytes);
+      if (Number.isInteger(bounds.guardRequestId)) {
+        guardWaiters.get(bounds.guardRequestId)?.(bounds);
+        return;
+      }
       if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isInteger) ||
           bounds.width <= 0 || bounds.height <= 0 || !['dxgi', 'gdi'].includes(bounds.backend)) {
         throw new Error('invalid app-streamer desktop bounds');
@@ -95,6 +101,7 @@ export function startAppStreamer(exe, sessionId, { onFrame, onBounds, onExit, lo
     done = true;
     clearTimeout(timer);
     flushSnapshots(null);
+    for (const settle of guardWaiters.values()) settle(null);
     if (!stopping) onExit();
   }
   function fault(error) {
@@ -141,6 +148,20 @@ export function startAppStreamer(exe, sessionId, { onFrame, onBounds, onExit, lo
       }
     });
   }
+  function requestGuard(cmd, data = {}, timeoutMs = 1000) {
+    if (done || stopping) return Promise.resolve(null);
+    const requestId = ++nextGuardRequest;
+    return new Promise(resolve => {
+      const settle = value => {
+        clearTimeout(timeout);
+        guardWaiters.delete(requestId);
+        resolve(value);
+      };
+      const timeout = setTimeout(() => settle(null), timeoutMs).unref();
+      guardWaiters.set(requestId, settle);
+      if (!command(cmd, { ...data, requestId })) settle(null);
+    });
+  }
   function stop() {
     if (done || stopping) return closed;
     command('stop');
@@ -151,5 +172,5 @@ export function startAppStreamer(exe, sessionId, { onFrame, onBounds, onExit, lo
     timer.unref?.();
     return closed;
   }
-  return { command, sendInput, requestKeyframe, requestSnapshot, stop };
+  return { command, sendInput, requestKeyframe, requestSnapshot, requestGuard, stop };
 }

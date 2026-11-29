@@ -40,6 +40,7 @@ export function mountWebRoutes(rt) {
         '/visual-preferences', '/visual-preview', '/pet/profile', '/pet/action',
         '/blessings/pending', '/blessings/seen', '/blessings/gallery', '/blessings/config',
         '/writer-dry', '/probe', '/acceptance', '/stream-ticket',
+        '/child-session/readiness', '/child-session/setup',
       ].includes(suffix)
         || (suffix === '/state' && req.method !== 'GET');
       if (protectedRoute) {
@@ -48,6 +49,29 @@ export function mountWebRoutes(rt) {
       }
       return route.handler(req, res);
     }});
+    for (const [suffix, method] of [['readiness', 'GET'], ['setup', 'POST']]) {
+      scoped.effect(() => registerRoute({
+        kind: 'exact', path: `${ROUTE}/child-session/${suffix}`,
+        handler: async (req, res) => {
+          if (req.method !== method) return sendJson(res, 405, { ok: false, error: `use ${method}` });
+          try {
+            const readiness = rt.childSessionReadiness;
+            if (method === 'GET') {
+              const refresh = new URL(req.url ?? '/', 'http://localhost').searchParams.get('refresh') === '1';
+              return sendJson(res, 200, { ok: true, appBackground: await readiness.read({ refresh }) });
+            }
+            const { action } = (await readJsonBody(req)) ?? {};
+            if (action === 'disable' && rt.childSessionLease.current()) {
+              return sendJson(res, 409, { ok: false, message: '请先结束正在使用 Windows 子会话的后台应用或浏览器。' });
+            }
+            const result = await readiness.configure(action);
+            return sendJson(res, 200, result);
+          } catch (error) {
+            return sendJson(res, error instanceof TypeError || error instanceof SyntaxError ? 400 : 500, { ok: false, error: error.message });
+          }
+        },
+      }), `computer-use: child session ${suffix}`);
+    }
     scoped.effect(() => registerRoute({
       kind: 'exact', path: ROUTE + '/subagent-policy',
       handler: async (req, res) => {

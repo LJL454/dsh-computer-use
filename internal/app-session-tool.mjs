@@ -13,6 +13,7 @@
  */
 
 import { APP_OPEN_TIMEOUT_MS } from './child-session-provisioner.mjs';
+import { childSessionError } from './child-session-readiness.mjs';
 
 /** 工具名（注册与分类共用一处，避免两处字符串漂移）。 */
 export const APP_SESSION_TOOL_NAME = 'computer_app_session';
@@ -123,7 +124,7 @@ function closeArgsFor(args) {
  * @param input.taskIdOf - `(exec) => string`，由宿主侧给出"当前任务"的稳定标识。
  * @returns 工具描述符 `{ name, description, parameters, output, execute }`。
  */
-export function createAppSessionTool({ appSessions, modes, taskIdOf = () => '', ops = null, stepRunner = null, resolveGuest = null } = {}) {
+export function createAppSessionTool({ appSessions, modes, taskIdOf = () => '', ops = null, stepRunner = null, resolveGuest = null, readiness = null } = {}) {
   return {
     name: APP_SESSION_TOOL_NAME,
     timeoutMs: APP_OPEN_TIMEOUT_MS,
@@ -340,6 +341,10 @@ export function createAppSessionTool({ appSessions, modes, taskIdOf = () => '', 
           ...(outcome?.actionSent === true ? { actionSent: true } : {}),
         });
       }
+      if (op === 'open' && readiness && openBackend(args) === 'child-session') {
+        const report = await readiness.read();
+        if (report.status !== 'ready') return { ...base, status: 'unsupported', code: 'ENV_UNSUPPORTED', note: report.message, recoverable: true };
+      }
       const result = await (op === 'open'
         ? appSessions.open({
           ownerSession: sessionId,
@@ -375,7 +380,7 @@ export function createAppSessionTool({ appSessions, modes, taskIdOf = () => '', 
         ...(record?.capabilities ? { capabilities: record.capabilities } : (result?.capabilities ? { capabilities: result.capabilities } : {})),
         recoverable: result?.recoverable === true || mapped === 'kept_open',
         note: mapped === 'opened' && backend === 'native-sidebar' ? '已打开' + result.result.title + '，在本机 DSH 后台应用侧栏点「接管」即可使用鼠标和键盘。' :
-          mapped === 'opened' && backend === 'private-desktop' ? '已在独立桌面打开' + result.result.title + (result.result.manualInput === 'chat-draft' ? '。在 DSH 小窗点「接管」即可编辑聊天草稿。' : '。此独立桌面模式支持旁观。') : sentenceFor({ status: mapped, note: result?.chain ? [result.reason, result.chain.code, result.chain.reason].filter(Boolean).join(' · ') : String(result?.reason ?? result?.note ?? ''), environmentId: result?.environmentId ?? args?.environment_id, backend }),
+          mapped === 'opened' && backend === 'private-desktop' ? '已在独立桌面打开' + result.result.title + (result.result.manualInput === 'chat-draft' ? '。在 DSH 小窗点「接管」即可编辑聊天草稿。' : '。此独立桌面模式支持旁观。') : sentenceFor({ status: mapped, note: childSessionError(result?.chain ? [result.reason, result.chain.code, result.chain.reason].filter(Boolean).join(' · ') : String(result?.reason ?? result?.note ?? '')), environmentId: result?.environmentId ?? args?.environment_id, backend }),
       });
     },
   };

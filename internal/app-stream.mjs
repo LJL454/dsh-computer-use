@@ -83,8 +83,42 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
       height: room.quality === 'high' ? 1080 : room.maxH,
       quality: room.quality,
       manual: room.manual === true,
+      guardPaused: room.guardPaused === true,
       maxFps: room.manual ? 120 : 60,
     };
+  }
+
+  function startNative(room, childSessionId) {
+    if (!streamerExe || !childSessionId || room.nativeFailed) return null;
+    const key = room.key;
+    room.nativeRunning = false;
+    const same = () => rooms.get(key) === room && room.native === proc;
+    const proc = startStreamer(streamerExe, childSessionId, {
+      logger,
+      onBounds: bounds => {
+        if (!same()) return;
+        room.bounds = bounds;
+        if (room.nativeActive) {
+          resolveSession(key)?.onStreamBounds?.(bounds);
+          broadcast(room, meta(key));
+        }
+      },
+      onFrame: frame => {
+        if (!same() || !room.nativeRunning || !room.bounds) return;
+        markNative(room, true);
+        pushFrame(key, frame, true);
+      },
+      onExit: () => {
+        if (!same()) return;
+        room.native = null;
+        room.nativeFailed = true;
+        room.nativeRunning = false;
+        markNative(room, false);
+        schedule(room, 0);
+      },
+    });
+    room.native = proc;
+    return proc;
   }
 
   function syncViewer(key) {
@@ -93,11 +127,13 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
     if (!room) return;
     const session = resolveSession(key);
     const prevManual = room.manual === true;
-    room.manual = session?.meta.manual === true;
+    const prevPaused = room.guardPaused === true;
+    room.manual = room.guard ? room.guard.owner === 'manual' : session?.meta.manual === true;
+    room.guardPaused = room.guard ? room.guard.owner !== 'agent' : room.manual;
     if (!session?.meta.active || room.instanceId !== session.meta.instanceId) {
-      stopNative(room);
+      if (!room.guard) stopNative(room);
       room.instanceId = session?.meta.instanceId;
-      room.nativeFailed = false;
+      if (!room.guard) room.nativeFailed = false;
       room.sample = null;
       room.crisp = false;
       room.lastFrame = null;
@@ -108,44 +144,16 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
       room.viewing = viewing;
       session?.onViewingChange?.(viewing);
     }
-    const running = viewing && (session.healthy?.() ?? true);
-    if (room.native) {
+    const running = Boolean(viewing && session.childSessionId && (session.healthy?.() ?? true));
+    const native = room.native ?? (running ? startNative(room, session.childSessionId) : null);
+    if (native) {
       if (room.nativeRunning !== running) {
         room.nativeRunning = running;
-        room.native.command(running ? 'resume' : 'pause', streamConfig(room));
+        native.command(running ? 'resume' : 'pause', streamConfig(room));
         if (!running) markNative(room, false);
-      } else if (running && prevManual !== room.manual) {
-        room.native.command('mode', { manual: room.manual, maxFps: room.manual ? 120 : 60 });
+      } else if (prevManual !== room.manual || prevPaused !== room.guardPaused) {
+        native.command('mode', streamConfig(room));
       }
-    } else if (running && !room.nativeFailed && streamerExe && session.childSessionId) {
-      room.nativeRunning = true;
-      const instance = room.instanceId;
-      const same = () => rooms.get(key) === room && room.instanceId === instance && room.native === proc;
-      const proc = startStreamer(streamerExe, session.childSessionId, {
-        logger,
-        onBounds: bounds => {
-          if (!same()) return;
-          room.bounds = bounds;
-          if (room.nativeActive) {
-            resolveSession(key)?.onStreamBounds?.(bounds);
-            broadcast(room, meta(key));
-          }
-        },
-        onFrame: frame => {
-          if (!same() || !room.nativeRunning || !room.bounds) return;
-          markNative(room, true);
-          pushFrame(key, frame, true);
-        },
-        onExit: () => {
-          if (!same()) return;
-          room.native = null;
-          room.nativeFailed = true;
-          markNative(room, false);
-          schedule(room, 0);
-        },
-      });
-      room.native = proc;
-      proc.command('resume', streamConfig(room));
     }
     if (viewing && !room.nativeActive && !room.timer && !room.capturing) schedule(room, 0);
   }
@@ -171,6 +179,7 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
     const room = rooms.get(key);
     if (!room) return;
     cancelSchedule(room);
+    room.guard = null;
     const closing = stopNative(room);
     if (!room.clients.size) rooms.delete(key);
     return closing;
@@ -257,7 +266,7 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
     };
   }
 
-  function attachClient(key, client, viewport) {
+  function ensureRoom(key, viewport = streamViewport()) {
     let room = rooms.get(key);
     if (!room) {
       room = {
@@ -270,9 +279,13 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
         ...viewport,
       };
       rooms.set(key, room);
-    } else if (!room.clients.size) {
-      Object.assign(room, viewport);
     }
+    return room;
+  }
+
+  function attachClient(key, client, viewport) {
+    const room = ensureRoom(key, viewport);
+    if (!room.clients.size) Object.assign(room, viewport);
     room.clients.add(client);
     sendJson(client, meta(key));
     const initial = room.lastKeyframe ?? room.lastFrame;
@@ -291,7 +304,7 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
       if (room.clients.size === 0) {
         cancelSchedule(room);
         syncViewer(key);
-        if (!room.native && rooms.get(key) === room) rooms.delete(key);
+        if (!room.guard && !room.native && rooms.get(key) === room) rooms.delete(key);
       }
     };
     syncViewer(key);
@@ -428,6 +441,8 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
     const isLayout = message.type === 'layout' && session.meta.nativeHosted === true;
     if (!isLayout && !['takeover', 'return', 'input'].includes(message.type)) return { ok: false, error: '无效操作' };
     if (!isLayout && !session.meta.interactive) return { ok: false, error: '此应用仅支持旁观' };
+    if (message.type === 'input' && room?.guard && room.guard.owner !== 'manual')
+      return { ok: false, error: '请先接管后台应用，等待控制权切换完成。' };
 
     // Fast path: when native app-streamer owns DirectInput in manual takeover, dispatch directly
     // over the 1MB control pipe to SendInput in the child session (bypassing guest-agent queue!).
@@ -440,7 +455,7 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
       if (disposed || resolveSession(key)?.meta.instanceId !== session.meta.instanceId) return { ok: false };
       const result = await session.control(event);
       if (event.type === 'takeover' || event.type === 'return') {
-        if (room?.nativeRunning) {
+        if (room?.nativeRunning && !room.guard) {
           const nextManual = result?.manual === true;
           room.manual = nextManual;
           room.native?.command('mode', { manual: nextManual, maxFps: nextManual ? 120 : 60 });
@@ -517,11 +532,36 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
 
   function focusTaskWindow(key, target = {}) {
     const room = rooms.get(key);
-    if (!room?.nativeActive || !room.native) return false;
+    if ((!room?.guard && !room?.nativeActive) || !room.native) return false;
     return room.native.command('focus', {
       ...(Number.isInteger(target.pid) && target.pid > 0 ? { pid: target.pid } : {}),
       ...(typeof target.process === 'string' && target.process ? { process: target.process } : {}),
     });
+  }
+
+  async function guardCommand(room, cmd, data, timeout) {
+    const report = await room.native?.requestGuard?.(cmd, data, timeout);
+    if (report?.suppressedPopups > room.guard?.suppressedPopups) {
+      room.guard.suppressedPopups = report.suppressedPopups;
+      logger?.debug?.(`App child session hidden popups: ${report.suppressedPopups}`);
+    }
+    return report?.ok === true;
+  }
+
+  function armGuard(key, { childSessionId, pid, process }) {
+    if (disposed) return false;
+    const room = ensureRoom(key);
+    room.guard = { owner: 'agent', suppressedPopups: 0 };
+    room.nativeFailed = false;
+    room.native ??= startNative(room, childSessionId);
+    return guardCommand(room, 'guard', { pid, process, enabled: true }, 7500);
+  }
+
+  function setGuardOwner(key, owner) {
+    const room = rooms.get(key);
+    if (!room?.guard || room.guard.owner === owner) return;
+    room.guard.owner = owner;
+    syncViewer(key);
   }
 
   return {
@@ -535,6 +575,16 @@ export function createAppStreamHub({ resolveSession, streamerExe, startStreamer 
     pushCursor,
     captureSnapshot,
     focusTaskWindow,
+    armGuard,
+    setGuardOwner,
+    sweepGuard: key => {
+      const room = rooms.get(key);
+      return room?.guard ? guardCommand(room, 'sweep') : false;
+    },
+    clearPoint: (key, { x, y }) => {
+      const room = rooms.get(key);
+      return room?.guard ? guardCommand(room, 'clearPoint', { x, y }) : false;
+    },
     syncViewer,
     stopViewer,
     dispose,

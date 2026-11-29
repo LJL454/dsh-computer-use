@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "name": "@local/dsh-computer-use",
-  "version": "3.1.0",
-  "builtAt": "2026-11-28T08:18:02.669Z",
-  "releaseBuildId": "8f08a0cbc2871e44",
+  "version": "3.1.1",
+  "builtAt": "2026-11-29T05:11:55.458Z",
+  "releaseBuildId": "2427d72e3bd3cbd5",
   "files": [
     {
       "name": "assets/blessings/lunar-eve-dumpling.jpg",
@@ -331,9 +331,9 @@
     },
     {
       "name": "client.js",
-      "bytes": 207533,
-      "sha256": "bf6521139e6353a3ef0929388c2489fa7078a5dec0c86ac402dcba072f9d26af",
-      "sourceSha256": "bf6521139e6353a3ef0929388c2489fa7078a5dec0c86ac402dcba072f9d26af"
+      "bytes": 212972,
+      "sha256": "d89bd102dbdfb17614404d4a6ae67f4a77d99a5d32e75f235bc29f2c0387d8df",
+      "sourceSha256": "d89bd102dbdfb17614404d4a6ae67f4a77d99a5d32e75f235bc29f2c0387d8df"
     },
     {
       "name": "client.pet-settings.js",
@@ -367,9 +367,9 @@
     },
     {
       "name": "index.js",
-      "bytes": 434352,
-      "sha256": "6ec124c7485f15c37c4e796e002d6943e6c156092cbaf0148dd14d0bc06252b2",
-      "sourceSha256": "6ec124c7485f15c37c4e796e002d6943e6c156092cbaf0148dd14d0bc06252b2"
+      "bytes": 436721,
+      "sha256": "d5a44a34d1a284dd3f68bdae15f624f3d36b1a19a59c71ecbb89d1ebf3a29743",
+      "sourceSha256": "d5a44a34d1a284dd3f68bdae15f624f3d36b1a19a59c71ecbb89d1ebf3a29743"
     },
     {
       "name": "install-and-repair.cmd",
@@ -451,9 +451,9 @@
     },
     {
       "name": "internal/app-session-tool.mjs",
-      "bytes": 25178,
-      "sha256": "010722b5a2239850f11447e59e4e33d73ce045015f0e72a8d9b71c5c7cc63007",
-      "sourceSha256": "010722b5a2239850f11447e59e4e33d73ce045015f0e72a8d9b71c5c7cc63007"
+      "bytes": 25566,
+      "sha256": "4ba506c55c378bef7c4592e87594380a8cf9f58438ff4d861040f0021814bc1e",
+      "sourceSha256": "4ba506c55c378bef7c4592e87594380a8cf9f58438ff4d861040f0021814bc1e"
     },
     {
       "name": "internal/app-session.mjs",
@@ -463,15 +463,15 @@
     },
     {
       "name": "internal/app-stream.mjs",
-      "bytes": 20287,
-      "sha256": "2985f98f1ef6c01a6e19d419ed67c440ddee8ba233a2517cb20f69a3d21e9277",
-      "sourceSha256": "2985f98f1ef6c01a6e19d419ed67c440ddee8ba233a2517cb20f69a3d21e9277"
+      "bytes": 22193,
+      "sha256": "213998f1063103b574612f036ae2e44dc4f6e817c2600d1bfc5e82f8a0661c30",
+      "sourceSha256": "213998f1063103b574612f036ae2e44dc4f6e817c2600d1bfc5e82f8a0661c30"
     },
     {
       "name": "internal/app-streamer.mjs",
-      "bytes": 5767,
-      "sha256": "3e80288919488941ef5c96772c4d1c1e1c65cb624e09ff5ce0e7c77bdd96ac5a",
-      "sourceSha256": "3e80288919488941ef5c96772c4d1c1e1c65cb624e09ff5ce0e7c77bdd96ac5a"
+      "bytes": 6562,
+      "sha256": "755a47f4d27e508f239e63ed9b6e9c56f046ec2af08118694de1c225b098b3e2",
+      "sourceSha256": "755a47f4d27e508f239e63ed9b6e9c56f046ec2af08118694de1c225b098b3e2"
     },
     {
       "name": "internal/app-view.mjs",
@@ -499,9 +499,9 @@
     },
     {
       "name": "internal/background-gate.mjs",
-      "bytes": 20315,
-      "sha256": "d4886a14d01b3fbe024ac746d1fb0e9b1ede9b40e629a6c1be517dc717901c99",
-      "sourceSha256": "d4886a14d01b3fbe024ac746d1fb0e9b1ede9b40e629a6c1be517dc717901c99"
+      "bytes": 20358,
+      "sha256": "550684cd6d9af1e092a4016cb3d1f2eb38e9adb4f68ecce04462f1b48f8a4a55",
+      "sourceSha256": "550684cd6d9af1e092a4016cb3d1f2eb38e9adb4f68ecce04462f1b48f8a4a55"
     },
     {
       "name": "internal/background-shell-guard.mjs",
@@ -535,9 +535,9 @@
     },
     {
       "name": "internal/blessing-store.mjs",
-      "bytes": 3883,
-      "sha256": "0a637333de6037783e4fc7ed106618fa2fe23294205ac7517bb7f4a19d728753",
-      "sourceSha256": "0a637333de6037783e4fc7ed106618fa2fe23294205ac7517bb7f4a19d728753"
+      "bytes": 4127,
+      "sha256": "f9a9f99fd7ef6efaef8b3cf88cdaf90ba82e9ab08d6e1b307bbf664d3d141a55",
+      "sourceSha256": "f9a9f99fd7ef6efaef8b3cf88cdaf90ba82e9ab08d6e1b307bbf664d3d141a55"
     },
     {
       "name": "internal/bounded-stage.mjs",
@@ -667,9 +667,15 @@
     },
     {
       "name": "internal/child-session-provisioner.mjs",
-      "bytes": 10144,
-      "sha256": "02f85f8938596017e46dd56eabc9afae0904dd487a3af5bd47df6788884ab3da",
-      "sourceSha256": "02f85f8938596017e46dd56eabc9afae0904dd487a3af5bd47df6788884ab3da"
+      "bytes": 10385,
+      "sha256": "f289d33f1bab6e89daf6d3fb92cd9ace651ec6dcf24580bce9f47497f728a166",
+      "sourceSha256": "f289d33f1bab6e89daf6d3fb92cd9ace651ec6dcf24580bce9f47497f728a166"
+    },
+    {
+      "name": "internal/child-session-readiness.mjs",
+      "bytes": 4365,
+      "sha256": "3e979e5dd6d99306206356ac3e2731cc2def26af571227f92cfad22db685339b",
+      "sourceSha256": "3e979e5dd6d99306206356ac3e2731cc2def26af571227f92cfad22db685339b"
     },
     {
       "name": "internal/confirm-levels.mjs",
@@ -871,9 +877,9 @@
     },
     {
       "name": "internal/idle-session.mjs",
-      "bytes": 48421,
-      "sha256": "cc9f4e8a9e9ea9418575fa8425b1d69235663c132ce1a8f9a886eb6945e4e292",
-      "sourceSha256": "cc9f4e8a9e9ea9418575fa8425b1d69235663c132ce1a8f9a886eb6945e4e292"
+      "bytes": 50440,
+      "sha256": "de2540abdd5471a8654d00e98b2722470bb7dc3884d9f02d0b20fc27802229ea",
+      "sourceSha256": "de2540abdd5471a8654d00e98b2722470bb7dc3884d9f02d0b20fc27802229ea"
     },
     {
       "name": "internal/image-budget.mjs",
@@ -1093,9 +1099,9 @@
     },
     {
       "name": "internal/release-manifest.mjs",
-      "bytes": 27708,
-      "sha256": "047dc4098547318a944408e77613ac7af27889d88c751fd10fa53a55c86b844e",
-      "sourceSha256": "047dc4098547318a944408e77613ac7af27889d88c751fd10fa53a55c86b844e"
+      "bytes": 27770,
+      "sha256": "6c4f0c2db5b2414c10d21e15d2468f8dbf397f250b6d83a217ee84d24fcccea5",
+      "sourceSha256": "6c4f0c2db5b2414c10d21e15d2468f8dbf397f250b6d83a217ee84d24fcccea5"
     },
     {
       "name": "internal/retry.mjs",
@@ -1117,9 +1123,9 @@
     },
     {
       "name": "internal/routes/web-routes.mjs",
-      "bytes": 88941,
-      "sha256": "d6cdd97f2b01de7167457fd284cdd8dd0db5be0e975a57fd532d884ebea28eb6",
-      "sourceSha256": "d6cdd97f2b01de7167457fd284cdd8dd0db5be0e975a57fd532d884ebea28eb6"
+      "bytes": 90322,
+      "sha256": "d4965bf54770eacc657a680ee70eb4237624253104bac1bdc20d5fbe99679cab",
+      "sourceSha256": "d4965bf54770eacc657a680ee70eb4237624253104bac1bdc20d5fbe99679cab"
     },
     {
       "name": "internal/schema-visibility.mjs",
@@ -1279,9 +1285,9 @@
     },
     {
       "name": "native/app-streamer/build/app-streamer.exe",
-      "bytes": 76288,
-      "sha256": "8dcb71324f053eca94583f628538d637d8ae96cc91ee3415a74f69c469a098dd",
-      "sourceSha256": "8dcb71324f053eca94583f628538d637d8ae96cc91ee3415a74f69c469a098dd"
+      "bytes": 86016,
+      "sha256": "ac163286c80a204a023a613df40e9c9ed388f3755fee36e3206b6ed4a86e263a",
+      "sourceSha256": "ac163286c80a204a023a613df40e9c9ed388f3755fee36e3206b6ed4a86e263a"
     },
     {
       "name": "native/app-viewer/build/app-viewer.exe",
@@ -1306,6 +1312,12 @@
       "bytes": 878592,
       "sha256": "fedf415abada52c830bb168429acb6299837972c437fc1fb980d66f61c0d55f6",
       "sourceSha256": "fedf415abada52c830bb168429acb6299837972c437fc1fb980d66f61c0d55f6"
+    },
+    {
+      "name": "native/child-session-setup/build/child-session-setup.exe",
+      "bytes": 17408,
+      "sha256": "b389c8449eabac77744a5683297cd690057bc8f1257f0b690348c6811dd22c75",
+      "sourceSha256": "b389c8449eabac77744a5683297cd690057bc8f1257f0b690348c6811dd22c75"
     },
     {
       "name": "native/guest-agent/build/guest-agent.exe",
@@ -1351,9 +1363,9 @@
     },
     {
       "name": "package.json",
-      "bytes": 4040,
-      "sha256": "74e3ec181c884d792e68117eca647463d267521f832cd8d24be8b4f2925f2925",
-      "sourceSha256": "74e3ec181c884d792e68117eca647463d267521f832cd8d24be8b4f2925f2925"
+      "bytes": 4205,
+      "sha256": "d24d8ff3adff6021fb3abf35b11257602a13a83c57171409218de79f86dffbbb",
+      "sourceSha256": "d24d8ff3adff6021fb3abf35b11257602a13a83c57171409218de79f86dffbbb"
     },
     {
       "name": "presets/cordis.patch.yml",
@@ -1375,9 +1387,9 @@
     },
     {
       "name": "README.md",
-      "bytes": 40134,
-      "sha256": "c13df35360262819f52c5cf53f193216f119c88bc93c6f648016625992cda63d",
-      "sourceSha256": "c13df35360262819f52c5cf53f193216f119c88bc93c6f648016625992cda63d"
+      "bytes": 40451,
+      "sha256": "9877e073b1d85890ede7b1136a6f70c6515eb4f59640be8a7b51cf489ad574db",
+      "sourceSha256": "9877e073b1d85890ede7b1136a6f70c6515eb4f59640be8a7b51cf489ad574db"
     },
     {
       "name": "setup.mjs",

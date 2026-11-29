@@ -79,6 +79,7 @@ const NATIVE_RUNTIME_FILES = [
   'native/child-session-connector/build/MSTSCLib.dll',
   'native/child-session-connector/build/child-session-connector.exe',
   'native/child-session-connector/build/ChildSessionSignIn.exe',
+  'native/child-session-setup/build/child-session-setup.exe',
   'native/app-viewer/build/app-viewer.exe',
   'native/app-streamer/build/app-streamer.exe',
 ];

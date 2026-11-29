@@ -1,4 +1,4 @@
-name: Publish npm 3.1.0
+name: Publish npm 3.1.1
 
 on:
   workflow_dispatch:
@@ -17,14 +17,14 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
-      - name: Publish the approved 3.1.0 tarball
+      - name: Publish the approved 3.1.1 tarball
         env:
-          TARBALL_URL: https://github.com/LJL454/dsh-computer-use/releases/download/v3.1.0/dsh-computer-use-ljl454-3.1.0.tgz
-          TARBALL_SHA256: 93910ae311dc5379a0e5a99c8025dcf91d269b90c305253ca2898d2cdfd3a9af
+          TARBALL_URL: https://github.com/LJL454/dsh-computer-use/releases/download/v3.1.1/dsh-computer-use-ljl454-3.1.1.tgz
+          TARBALL_SHA256: 8c739d8ba2d70e947c68fe8000b2bbb334f00c58ed788302531c90ffb52d664f
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          tarball=dsh-computer-use-ljl454-3.1.0.tgz
+          tarball=dsh-computer-use-ljl454-3.1.1.tgz
           curl --fail --silent --show-error --location "$TARBALL_URL" --output "$tarball"
           printf '%s  %s\n' "$TARBALL_SHA256" "$tarball" | sha256sum --check
           npm publish "./$tarball" --access public

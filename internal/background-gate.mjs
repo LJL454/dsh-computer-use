@@ -176,7 +176,7 @@ export function foregroundQuestion({ tool, args, why } = {}) {
 export function gateForeground({
   modes, approvals, sessionId = '', taskId = '', generation = 0,
   tool = '', args = null, kind = 'write', actionHash = '', targetFingerprint = null, forceBackground = false,
-  backgroundFailure = '', sourceLabel = '',
+  backgroundFailure = '', foregroundReason = '', sourceLabel = '',
 } = {}) {
   const need = needsMainDesktop({ tool, args, kind });
   if (need.required !== true) {
@@ -211,7 +211,7 @@ export function gateForeground({
   // 都是"没有有效许可"：提问，但同一个动作不重复建单。
   const content = foregroundQuestion({ tool, args, why: backgroundFailure
     ? `后台启动受限（${backgroundFailure}）。${need.why}`
-    : need.why });
+    : foregroundReason || need.why });
   if (sourceLabel) {
     content.action = sourceLabel + ' · ' + content.action;
     content.reason = sourceLabel + '。' + content.reason;

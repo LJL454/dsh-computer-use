@@ -132,13 +132,12 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     rec.cleanup = (async () => {
       try {
         if (rec.environmentId) {
-          if (rec.sidebar) {
-            appStream.notifyLifecycle(rec.ownerSession);
-            await Promise.resolve(appStream.stopViewer?.(rec.ownerSession)).catch(() => {});
-          }
+          if (rec.sidebar) appStream.notifyLifecycle(rec.ownerSession);
           else viewer.close(rec.ownerSession, rec.environmentId);
           sessions.close({ ownerSession: rec.ownerSession, environmentId: rec.environmentId, unsaved: false });
         }
+        if (rec.sidebar || rec.guardAttempted)
+          await Promise.resolve(appStream.stopViewer?.(rec.ownerSession)).catch(() => {});
         await Promise.resolve(rec.opening).catch(() => {});
         if (rec.connectionId) {
           bridge.dropQueued?.({ connectionId: rec.connectionId });
@@ -260,9 +259,18 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
         return refused('IDLE_OPEN_FAILED', detail);
       }
       rec.pid = launched.result.pid;
+      rec.profileMode = launched.result.profileMode;
       rec.portGuard?.watchUntilBound({ startedAt: openStartedAt, profileMode: launched.result.profileMode });
       advance('firstFrame');
-      rec.profileMode = launched.result.profileMode;
+      if (appStream?.armGuard) {
+        rec.guardAttempted = true;
+        const guarded = await appStream.armGuard(rec.ownerSession, { childSessionId: rec.child, pid: rec.pid, process: profile.process });
+        if (!valid(rec) || signal.aborted) return refused('ENV_STALE_GENERATION', '打开前任务已取消');
+        if (!guarded) {
+          detail = '后台应用窗口守卫未能启动，请重试或切换到主桌面模式';
+          return refused('GUEST_APP_GUARD_UNAVAILABLE', detail);
+        }
+      }
       rec.recovery = launched.result.recoveryPath ?? launched.result.savePath;
       const firstCaptureParams = profile.interactive
         ? { quality: OBSERVE_JPEG_QUALITY, maxBytes: GUEST_CAPTURE_MAX_BYTES }
@@ -380,7 +388,8 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     rec.agentWork = (rec.agentWork ?? 0) + 1;
     let frame;
     try {
-      if (rec.sidebar && typeof appStream?.captureSnapshot === 'function') {
+      const guardReady = !rec.guardAttempted || rec.inputOwner !== 'agent' || await appStream.sweepGuard(rec.ownerSession);
+      if (guardReady && rec.sidebar && typeof appStream?.captureSnapshot === 'function') {
         const snap = await appStream.captureSnapshot(rec.ownerSession, OBSERVE_JPEG_QUALITY);
         if (snap?.bytes?.length >= 4 && snap.bytes.readUInt16BE() === 0xffd8 && snap.width > 0 && snap.height > 0) {
           frame = {
@@ -408,13 +417,17 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     rec.agentFrame = { ...frame, bytes: undefined, id: randomUUID(), at: Date.now(), used: 0 };
     return { ...frame, app: rec.app, id: rec.agentFrame.id };
   }
+  function setInputOwner(rec, owner) {
+    rec.inputOwner = owner;
+    appStream?.setGuardOwner?.(rec.ownerSession, owner);
+  }
   async function manual(rec, event) {
     if (!valid(rec) || !rec.profile.interactive) return { ok: false };
     if (event.kind === 'takeover' || event.kind === 'return') {
       const next = event.kind === 'takeover' ? 'manual' : 'agent';
       if (rec.inputOwner === next) return { ok: true, manual: next === 'manual' };
       if (rec.inputOwner === 'transition') return { ok: false };
-      rec.inputOwner = 'transition';
+      setInputOwner(rec, 'transition');
       rec.controlRevision = (rec.controlRevision ?? 0) + 1;
       rec.agentFrame = null;
       if (rec.sidebar) appStream.notifyLifecycle(rec.ownerSession);
@@ -424,7 +437,8 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
         : { ok: false };
       // On an ambiguous acknowledgement keep both paths paused.
       if (result.ok && next === 'agent') rec.lastCursorPx = await readCursor(rec) ?? rec.lastCursorPx;
-      rec.inputOwner = result.ok ? next : 'blocked';
+      if (!valid(rec)) return { ok: false };
+      setInputOwner(rec, result.ok ? next : 'blocked');
       const point = rec.lastCursorPx;
       const pref = mousePreferences?.();
       return { ok: result.ok, manual: result.ok && next === 'manual',
@@ -530,15 +544,23 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     }
   }
 
-  async function stepRequest(rec, params, signal) {
-    let result = await request(rec, 'step', params, signal, { priority: 'high' });
+  async function stepRequest(rec, params, signal, beforeSend) {
+    const revision = rec.controlRevision;
+    const dispatch = async () => {
+      const issue = beforeSend && await beforeSend();
+      if (issue) return issue;
+      if (rec.inputOwner !== 'agent' || rec.controlRevision !== revision)
+        return refused('GUEST_APP_CONTROL', '控制权已切换，请重新观察后继续');
+      return request(rec, 'step', params, signal, { priority: 'high' });
+    };
+    let result = await dispatch();
     if (!result.ok && result.actionSent !== true && result.remoteCode === 'GUEST_PAINT_FOCUS' &&
-        rec.sidebar && rec.pid > 0 && typeof appStream?.focusTaskWindow === 'function' &&
+        (rec.sidebar || rec.guardAttempted) && rec.pid > 0 && typeof appStream?.focusTaskWindow === 'function' &&
         valid(rec) && rec.inputOwner === 'agent' && !signal?.aborted) {
       if (appStream.focusTaskWindow(rec.ownerSession, { pid: rec.pid, process: rec.profile?.process })) {
         await delay(120, undefined, { signal }).catch(() => {});
         if (valid(rec) && rec.inputOwner === 'agent' && !signal?.aborted) {
-          result = await request(rec, 'step', params, signal, { priority: 'high' });
+          result = await dispatch();
         }
       }
     }
@@ -652,7 +674,6 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
       if (signal?.aborted) return refused('ENV_STALE_GENERATION', '任务已停止或模式已切换');
       if (rec.inputOwner !== 'agent' || rec.agentFrame !== frame) return refused('GUEST_APP_CONTROL', '等待用户交回控制');
     };
-    const send = params => interrupted() ?? stepRequest(rec, params, signal);
     const desktopW = frame.desktopWidth > 0 ? frame.desktopWidth : frame.width;
     const desktopH = frame.desktopHeight > 0 ? frame.desktopHeight : frame.height;
     const needsScale = frame.width > 0 && frame.height > 0 && (frame.width !== desktopW || frame.height !== desktopH);
@@ -667,7 +688,8 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     const rawStart = dragging ? step.path?.[0] ?? step.from : step;
     const rawEnd = dragging ? step.path?.at(-1) ?? step.to : rawStart;
     if (!insideImage(rawStart) || !insideImage(rawEnd) || (Array.isArray(step.path) && !step.path.every(insideImage))) {
-      return send(step);
+      if (rec.guardAttempted && step.action !== 'move') return refused('GUEST_APP_TARGET', '坐标超出当前后台应用画面，请重新截图');
+      return interrupted() ?? stepRequest(rec, step, signal);
     }
     const mappedStep = needsScale
       ? (dragging
@@ -681,6 +703,18 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
       : step;
     const start = dragging ? mappedStep.path?.[0] ?? mappedStep.from : mappedStep;
     const end = dragging ? mappedStep.path?.at(-1) ?? mappedStep.to : start;
+    const send = params => stepRequest(rec, params, signal, async () => {
+      const interruption = interrupted();
+      if (interruption) return interruption;
+      if (rec.guardAttempted && params.action !== 'move') {
+        const points = dragging && (start.x !== end.x || start.y !== end.y) ? [start, end] : [start];
+        for (const point of points) {
+          if (!await appStream.clearPoint(rec.ownerSession, point))
+            return refused('GUEST_APP_TARGET_OCCLUDED', '落点未确认在目标应用内，请重新截图选择落点。如窗口守卫已退出，请重新打开后台应用。');
+        }
+      }
+      return interrupted();
+    });
     const preferences = mousePreferences?.() ?? {};
     const fastDirect = preferences.humanMouseMode === 'off' || preferences.reducedMotion === true;
     const from = rec.lastCursorPx ?? (fastDirect ? null : await readCursor(rec, signal)) ??
@@ -833,9 +867,9 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     if (wasManual) {
       // Guest-agent treats manual takeover as keptOpen unless ending:true; release manual ownership
       // before requesting a clean user-initiated close so unmodified / Win32 apps close on first click.
+      setInputOwner(rec, 'transition');
       const returned = await request(rec, 'return', {}, undefined, { priority: 'high' });
       if (returned.ok) {
-        rec.inputOwner = 'agent';
         rec.controlRevision = (rec.controlRevision ?? 0) + 1;
         rec.agentFrame = null;
       }
@@ -843,8 +877,8 @@ export function createIdleSessions({ bridge, exe, sessions, guestDelivery, viewe
     const restoreManualIfNeeded = async () => {
       if (!wasManual || rec.inputOwner === 'manual' || !valid(rec)) return;
       const back = await request(rec, 'takeover', {}, undefined, { priority: 'high' });
-      if (back.ok) {
-        rec.inputOwner = 'manual';
+      if (valid(rec)) {
+        setInputOwner(rec, back.ok ? 'manual' : 'blocked');
         rec.controlRevision = (rec.controlRevision ?? 0) + 1;
       }
     };

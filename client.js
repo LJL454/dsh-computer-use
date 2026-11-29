@@ -1177,6 +1177,7 @@ window.__ModuleLoader__.load({
         controlOwner: typeof control.lease?.owner === 'string' ? control.lease.owner : '',
         inFlight: Number.isFinite(control.inFlight) ? Number(control.inFlight) : 0,
         backgroundBrowser: bg,
+        appBackground: payload.appBackground ?? null,
         // 复核第 2 条：进度来自 worker 自己的 v3 事件。没有事件时这里是 null，芯片照旧只显示"执行中"。
         progress: progressFrom(control.progress),
         // Whether the *last switch attempt* failed. Kept separate from `phase` because the two
@@ -2640,7 +2641,7 @@ window.__ModuleLoader__.load({
             }, '停止') : null),
           stopError ? React.createElement('p', { className: 'dsh-cu-fx-error', role: 'status' }, stopError) : null,
           sessionId ? React.createElement('div', { className: 'dsh-cu-session-card' },
-            React.createElement(ExecutionModeSelect, { sessionId, inherited: status.subagents?.delegated === true, onStateChange }),
+            React.createElement(ExecutionModeSelect, { sessionId, inherited: status.subagents?.delegated === true, onStateChange, appBackground: status.appBackground }),
             React.createElement(SubagentSessionControl, { status, onStateChange })) : null,
           React.createElement(HostApprovalsPanel, { key: sessionId, sessionId }),
           React.createElement(UpdateControls),
@@ -2921,6 +2922,71 @@ window.__ModuleLoader__.load({
         } }, '重试') : null);
     }
 
+    const appBackgroundLabels = {
+      checking: '检测中', ready: '已就绪', needs_setup: '待配置',
+      needs_admin_restart: '需管理员启动', unsupported: '本机不支持',
+    };
+
+    function useAppBackgroundSetup(initial, load) {
+      const [report, setReport] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [notice, setNotice] = React.useState('');
+      React.useEffect(() => {
+        if (!load) {
+          setReport(initial);
+          return;
+        }
+        const controller = new AbortController();
+        fetch(`${ROUTE}/child-session/readiness`, { signal: controller.signal }).then(async response => {
+          const value = await readJson(response);
+          if (!response.ok || !value?.ok) throw replyFailure(response, value, '应用后台检测失败');
+          if (!controller.signal.aborted) setReport(value.appBackground);
+        }).catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
+        return () => controller.abort();
+      }, [load, initial]);
+      async function configure(action) {
+        setBusy(true);
+        setNotice('');
+        try {
+          const response = await fetch(`${ROUTE}/child-session/${action ? 'setup' : 'readiness?refresh=1'}`, action ? {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+          } : undefined);
+          const value = await readJson(response);
+          if (value?.appBackground) setReport(value.appBackground);
+          if (!response.ok || !value?.ok) {
+            setNotice(value?.message || replyFailure(response, value, '应用后台配置失败').message);
+          }
+        } catch (error) { setNotice(error.message); }
+        finally { setBusy(false); }
+      }
+      return { report: report ?? initial, busy, notice, configure };
+    }
+
+    function AppBackgroundSettings() {
+      const { report, busy, notice, configure } = useAppBackgroundSetup(null, true);
+      const status = report?.status ?? 'checking';
+      const canSetup = status === 'needs_setup' && report.inAdminGroup !== false;
+      const canDisable = status !== 'unsupported' && report?.childSessionsEnabled && report.inAdminGroup !== false;
+      const button = (label, action) => h('button', { type: 'button', className: 'dsh-cu-panel-btn', disabled: busy,
+        onClick: () => { void configure(action); } }, label);
+      return h('section', { className: 'dsh-cu-settings-section' },
+        h('h3', null, '执行模式与后台环境'),
+        settingRow('网页后台', '已就绪 · 浏览网页不占用主桌面键鼠'),
+        settingRow('主桌面模式', '已就绪 · 后台自动模式下的写操作会请求许可，按 Esc 可急停'),
+        settingRow('应用后台（进阶隔离）', appBackgroundLabels[status]),
+        report?.supportedByBuild ? h('ul', { className: 'dsh-cu-fx-note' },
+          h('li', null, `Windows 子会话：${report.childSessionsEnabled ? '已开启' : '未开启'}`),
+          h('li', null, `TermService：${report.termServiceStartType === 'Disabled' ? '已禁用' : report.termServiceStatus === 'Running' ? '运行中' : report.termServiceStartType === 'Unknown' ? '状态未知' : '按需可用'}`),
+          h('li', null, `运行权限：${report.isElevated ? '管理员' : '普通权限'}`)) : null,
+        h('p', { className: 'dsh-cu-fx-note' }, report?.message || '正在检测应用后台环境…'),
+        canSetup ? h('p', { className: 'dsh-cu-fx-note' }, 'Windows 会请求一次管理员授权。配置仅开启本机子会话和按需启动 TermService，不会开放外部远程桌面。') : null,
+        status === 'needs_setup' && report.inAdminGroup === false ? h('p', { className: 'dsh-cu-fx-note' }, '当前 Windows 账号不属于管理员组。') : null,
+        canSetup ? button('一键配置应用后台（需管理员授权）', 'enable') : null,
+        button('重新检测'),
+        canDisable ? button('关闭子会话', 'disable') : null,
+        notice ? h('p', { className: 'dsh-cu-fx-note', role: 'status' }, notice) : null);
+    }
+
     function ComputerUseSettings() {
       const [section, setSection] = React.useState('general');
       const sections = [['general', '常规与权限'], ['appearance', '外观与覆盖层'], ['status', '状态与更新'], ['pet', '桌面宠物']];
@@ -2928,7 +2994,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-cu-settings-nav', role: 'group', 'aria-label': '电脑控制插件设置' },
           ...sections.map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': section === id,
             onClick: () => setSection(id) }, label))),
-        section === 'general' ? h(SubagentSettings) : null,
+        section === 'general' ? h(React.Fragment, null, h(AppBackgroundSettings), h(SubagentSettings)) : null,
         section === 'pet' ? h(PetSettingsSlot) :
           section === 'status' ? h(DiagnosticsSettingsSection) : h(AnimationSettingsSlot, { section }),
       );
@@ -2957,10 +3023,11 @@ window.__ModuleLoader__.load({
         error ? h('p', { className: 'dsh-cu-fx-error', role: 'status' }, error) : null);
     }
 
-    function ExecutionModeSelect({ sessionId, inherited, onStateChange }) {
+    function ExecutionModeSelect({ sessionId, inherited, onStateChange, appBackground }) {
       const [mode, setMode] = React.useState('');
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
+      const setup = useAppBackgroundSetup(appBackground, false);
       React.useEffect(() => {
         let alive = true;
         requestState(sessionId).then(value => { if (alive) setMode(value.mode?.mode || 'legacy'); })
@@ -2976,12 +3043,20 @@ window.__ModuleLoader__.load({
         } catch (failure) { setError(failure.message); }
         finally { setBusy(false); }
       }
-      const choices = [['background', '后台自动'], ['web-background', '网页后台'], ['app-background', '应用后台'],
+      const appReady = setup.report?.status === 'ready';
+      const choices = [['background', '后台自动（推荐）'], ['web-background', '网页后台'], ['app-background', appReady ? '应用后台（进阶隔离）' : '应用后台（需先配置）'],
         ['attached', '附着浏览器'], ['legacy', '主桌面模式']];
       return h(React.Fragment, null,
         settingRow('执行模式', inherited ? '跟随父会话' : '', h('select', { value: mode, disabled: busy || !mode || inherited,
           onChange: event => { void choose(event.target.value); } },
           ...choices.map(([value, label]) => h('option', { key: value, value }, label)))),
+        mode === 'background' ? h('p', { className: 'dsh-cu-fx-note' }, appReady ? '网页与支持的应用均走后台。' : '网页走后台，桌面应用经主桌面审批。') : null,
+        mode === 'app-background' && !appReady && !inherited ? h(React.Fragment, null,
+          h('p', { className: 'dsh-cu-fx-note' }, setup.report?.message || '正在检测应用后台环境。'),
+          setup.report?.status === 'needs_setup' && setup.report.inAdminGroup !== false ? h('button', { type: 'button', className: 'dsh-cu-panel-btn',
+            disabled: setup.busy, onClick: () => { void setup.configure('enable'); } }, '一键配置（需管理员授权）') : null,
+          h('button', { type: 'button', className: 'dsh-cu-panel-btn', disabled: busy, onClick: () => { void choose('legacy'); } }, '改用主桌面模式'),
+          setup.notice ? h('p', { className: 'dsh-cu-fx-note', role: 'status' }, setup.notice) : null) : null,
         error ? h('p', { className: 'dsh-cu-fx-error', role: 'status' }, error) : null);
     }
 
