@@ -237,13 +237,13 @@ const read = () => requests.filter((request) => request.method === 'GET');
 
 console.log('\n== bundle registration ==');
 check('calls window.__ModuleLoader__.load once', /__ModuleLoader__\s*\.\s*load\s*\(/.test(source));
-check('declares the plugin id', source.includes("id: '@local/dsh-computer-use'"));
+check('declares the plugin id', source.includes("id: 'dsh-computer-use-ljl454'"));
 check('the sync loop keeps reading a settled chip', Number.isFinite(IDLE_SYNC_MS) && IDLE_SYNC_MS > CONTROL_POLL_MS, `CONTROL_POLL_MS=${CONTROL_POLL_MS} IDLE_SYNC_MS=${IDLE_SYNC_MS}`);
 
 await import('./client.js');
 check('registered exactly one bundle', registrations.length === 1, String(registrations.length));
 const bundle = registrations[0];
-check('bundle id is @local/dsh-computer-use', bundle.id === '@local/dsh-computer-use', bundle.id);
+check('bundle id is dsh-computer-use-ljl454', bundle.id === 'dsh-computer-use-ljl454', bundle.id);
 check('bundle exposes a factory', typeof bundle.factory === 'function');
 
 const requireShim = (specifier) => {

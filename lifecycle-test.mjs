@@ -1,5 +1,5 @@
 /**
- * Lifecycle and fault-injection test for @local/dsh-computer-use.
+ * Lifecycle and fault-injection test for dsh-computer-use-ljl454.
  *
  * The other suites cover shapes and happy paths: `schema-test` checks that every tool's
  * value survives its declared output schema, `harness-test` checks registration and the

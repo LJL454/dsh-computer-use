@@ -1,6 +1,6 @@
 # 可选任务预设 bundle
 
-这是 `@local/dsh-computer-use` 的**可选** bundle，不属于核心安装。它只包含三行
+这是 `dsh-computer-use-ljl454` 的**可选** bundle，不属于核心安装。它只包含三行
 `@deepseek-ai/dsh-agent-preset`：
 
 | 预设 id | 名称 | 用途 |

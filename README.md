@@ -40,24 +40,22 @@ DeepSeek Harness（DSH）的电脑操作能力：截图、鼠标、键盘、剪�
 **3.1.1** · Windows 10/11 x64 · DSH `>=0.2.1-rc.2 <0.3.0` · Node `>=20`
 [3.1.1 版本说明](#311-应用后台配置与弹窗防遮挡) · [完整变更](CHANGELOG.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454) · [Release](https://github.com/LJL454/dsh-computer-use/releases)
 
-> **两个名字**：仓库里的包名是 `@local/dsh-computer-use`（源码身份），发布到 npm 的名字是
-> `dsh-computer-use-ljl454`。npm 包在打包时会把 `package.json`、`cordis.patch.yml`、presets 里的名字
-> 一次性改写成与 npm 一致，所以**按 npm 名安装**和**按目录安装**都能用，只是名字不同。
+> 源码和 npm 使用同一个包名 `dsh-computer-use-ljl454`。通过旧版 ZIP 或自定义源安装的 `@local/dsh-computer-use` 用户，如需转用 npm，请先在 DSH 插件管理中移除旧包，再安装 npm 包。
 
 ## 安装
 
 三条路，任选一条。装完都要**完全退出 DSH 再打开**——桌面端只在启动时组合 profile。
 
-### 方式一：npm（已发布的旧构建）
+### 方式一：npm
 
-3.1.1 候选包可通过随交付提供的本地 TGZ 或下方的源码目录安装。以下 npm 命令以已发布的 1.50.1 为例。
+以下命令安装已发布的 3.1.1 用户版。
 
 ```powershell
 # 装进 DSH 的 profile（把桌面能力交给宿主管理）
-dsh plugin --profile desktop add dsh-computer-use-ljl454@1.50.1
+dsh plugin --profile desktop add dsh-computer-use-ljl454@3.1.1
 
 # 或者作为当前项目的依赖（自己写脚本、跑测试时用）
-npm install dsh-computer-use-ljl454@1.50.1
+npm install dsh-computer-use-ljl454@3.1.1
 ```
 
 更新：

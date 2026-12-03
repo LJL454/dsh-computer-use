@@ -204,7 +204,7 @@ if (local.checks.profile !== null) {
   console.log('\n== profile ==');
   console.log(`目录          ${profile.dir}`);
   console.log(`依赖          ${profile.dependency?.declared ? `${profile.dependency.spec} → ${profile.dependency.path || '(registry)'}` : '未声明'}`);
-  console.log(`bundle        ${profile.bundles.includes('@local/dsh-computer-use') ? '已启用' : '未启用'}`);
+  console.log(`bundle        ${profile.bundles.includes('dsh-computer-use-ljl454') ? '已启用' : '未启用'}`);
   console.log(`用户 patch    ${profile.patch?.present ? `存在；本插件行 ${profile.patch.rows} 个` : '不存在'}`);
   if (profile.coreCopies.length > 0) {
     console.log(`核心包副本    ${profile.coreCopies.map((entry) => `${entry.package}@${entry.version || '?'} (${entry.where})`).join('；')}`);

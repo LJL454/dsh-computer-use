@@ -7,7 +7,7 @@
  *      The preset loader validates child config before activation, so the row fails with
  *      `$.source missing required value` and the whole preset never loads.
  *
- *   2. The desktop preset mounted a second `@local/dsh-computer-use`. Every `apply()` builds
+ *   2. The desktop preset mounted a second `dsh-computer-use-ljl454`. Every `apply()` builds
  *      its own session grant table / visibility manager / backend state and registers the same
  *      `/computer-use/*` routes; `dsh-host-webserver`'s `register()` throws on a duplicate path.
  *
@@ -18,7 +18,7 @@
  *
  *   * every workspace-dependencies row resolves to a non-empty **absolute** path that really
  *     contains `runtime.json` and `dependencies`;
- *   * exactly one row mounts `@local/dsh-computer-use`, and it is the global one.
+ *   * exactly one row mounts `dsh-computer-use-ljl454`, and it is the global one.
  *
  *   node tests/preset-config-test.mjs
  */
@@ -123,8 +123,8 @@ const all = [...rows(document)];
 const coreAll = [...rows(coreDocument)];
 
 console.log('\n== §四.2 the duplicate mount is gone ==');
-const mounts = coreAll.filter((entry) => entry.row.name === '@local/dsh-computer-use');
-check('core bundle has exactly one @local/dsh-computer-use row', mounts.length === 1, `${mounts.length}: ${mounts.map((m) => m.path).join(', ')}`);
+const mounts = coreAll.filter((entry) => entry.row.name === 'dsh-computer-use-ljl454');
+check('core bundle has exactly one dsh-computer-use-ljl454 row', mounts.length === 1, `${mounts.length}: ${mounts.map((m) => m.path).join(', ')}`);
 check(
   'and it is the global row, not a preset child',
   mounts.length === 1 && !mounts[0].path.includes('.plugins['),
@@ -132,8 +132,8 @@ check(
 );
 check(
   'the optional preset bundle mounts no copy at all',
-  all.filter((entry) => entry.row.name === '@local/dsh-computer-use').length === 0,
-  String(all.filter((entry) => entry.row.name === '@local/dsh-computer-use').length),
+  all.filter((entry) => entry.row.name === 'dsh-computer-use-ljl454').length === 0,
+  String(all.filter((entry) => entry.row.name === 'dsh-computer-use-ljl454').length),
 );
 check(
   'the core bundle carries no task presets (1.40.0 split)',
@@ -230,9 +230,9 @@ expectListed('task-document', [...common, '@deepseek-ai/dsh-skill-filesystem', '
 
 check(
   'the desktop preset is the only one that must NOT carry the computer-use package',
-  !toolsOf(byId.get('task-desktop')).includes('@local/dsh-computer-use')
-    && !toolsOf(byId.get('task-analysis')).includes('@local/dsh-computer-use')
-    && !toolsOf(byId.get('task-document')).includes('@local/dsh-computer-use'),
+  !toolsOf(byId.get('task-desktop')).includes('dsh-computer-use-ljl454')
+    && !toolsOf(byId.get('task-analysis')).includes('dsh-computer-use-ljl454')
+    && !toolsOf(byId.get('task-document')).includes('dsh-computer-use-ljl454'),
 );
 check(
   'task-desktop keeps its compaction isolate block',

@@ -16,7 +16,7 @@
  */
 
 /** 登记表在 host root / ctx 上的属性名。`Symbol.for` 让两份模块副本看到同一个键。 */
-const REGISTRY_KEY = Symbol.for('@local/dsh-computer-use.instance-registry.v1');
+const REGISTRY_KEY = Symbol.for('dsh-computer-use-ljl454.instance-registry.v1');
 
 /** 没有 root 时的隔离表：按 ctx 对象分，模块级（所以是"每份副本各自隔离"）。 */
 const localRegistries = new WeakMap();

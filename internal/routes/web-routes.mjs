@@ -1,5 +1,5 @@
 /**
- * HTTP routes for @local/dsh-computer-use (control, streaming, diagnostics, pet, blessings).
+ * HTTP routes for dsh-computer-use-ljl454 (control, streaming, diagnostics, pet, blessings).
  * Extracted from index.js in Phase 3C.
  */
 import { INDICATOR_PROTOCOL_VERSION } from '../../interaction/indicator-supervisor.mjs';
@@ -306,7 +306,7 @@ export function mountWebRoutes(rt) {
             const verified = verifyIdentity({ force: true });
             sendJson(res, 200, {
               ok: true,
-              plugin: '@local/dsh-computer-use',
+              plugin: 'dsh-computer-use-ljl454',
               version: VERSION,
               running: {
                 fingerprint: verified.fingerprint,

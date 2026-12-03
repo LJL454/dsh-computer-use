@@ -1,5 +1,5 @@
 /**
- * Browser half of @local/dsh-computer-use — the 「电脑操作」 chip.
+ * Browser half of dsh-computer-use-ljl454 — the 「电脑操作」 chip.
  *
  * It registers one entry into the composer's official `conversation.input.left`
  * list slot, which the shell renders in the tool row between the permission and
@@ -17,7 +17,7 @@
  * the control follows light/dark and any future theme without a private palette.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-computer-use',
+  id: 'dsh-computer-use-ljl454',
   factory(require) {
     const reactModule = require('react');
     /** The platform seed may hand back a namespace object; accept both shapes. */
@@ -3060,7 +3060,7 @@ window.__ModuleLoader__.load({
         error ? h('p', { className: 'dsh-cu-fx-error', role: 'status' }, error) : null);
     }
 
-    const BG_BROWSER_TAB_ID = '@local/dsh-computer-use:background-browser';
+    const BG_BROWSER_TAB_ID = 'dsh-computer-use-ljl454:background-browser';
     const BG_BROWSER_TAB_KIND = 'computer-use-background-browser';
     const BG_APP_TAB_ID = 'computer-use-bg-app';
     const BG_APP_TAB_KIND = 'computer-use-background-app';

@@ -219,7 +219,7 @@ foreach ($RelativeFile in @('package.json','index.js','client.js','cordis.patch.
     }
 }
 $PluginManifest = Get-Content -Raw -LiteralPath (Join-Path $PluginRoot 'package.json') | ConvertFrom-Json
-if ($PluginManifest.name -ne '@local/dsh-computer-use') { throw '选中的目录不是本插件根目录。' }
+if ($PluginManifest.name -notin @('dsh-computer-use-ljl454', '@local/dsh-computer-use')) { throw '选中的目录不是本插件根目录。' }
 
 & $DshCli plugin --profile desktop add $PluginRoot
 if ($LASTEXITCODE -ne 0) { throw '安装命令失败；保留 CLI 输出及其中的诊断日志路径。' }
@@ -242,7 +242,7 @@ CLI 路径。**不要**改用另一套全局 `dsh`，那会把插件装到另一
 * 清理旧独立包、旧链接或正在运行的旧 worker；
 * 在运行中热重载已经组合好的 profile。
 
-如果 `doctor` 报 `BUNDLE_NOT_ENABLED`，把 `@local/dsh-computer-use` 加入 profile 的
+如果 `doctor` 报 `BUNDLE_NOT_ENABLED`，把本插件 `package.json` 里的 `name` 加入 profile 的
 `dsh.profile.bundles`，或先 `remove` 再 `add`，然后**完整退出并重启 DSH**。
 
 ### 1.4 可选任务预设
@@ -328,7 +328,7 @@ node (Join-Path $PluginRoot 'doctor.mjs') --diagnostic "<报告文件>" --no-pro
 | 更新 | 解压到**新版本目录** → 记录旧路径/版本 → 完整退出 DSH → `add` 新目录（或切换 link）→ 重启 → `doctor --release` |
 | 启用 | 确认依赖存在、bundle 在 `dsh.profile.bundles` 中 → 重启 |
 | 临时停用 | 从 bundles 移除（或 `remove`），重启；不要只删磁盘目录 |
-| 卸载 | 完整退出 → `dsh plugin --profile desktop remove @local/dsh-computer-use` → 检查用户 patch 是否还有手写行 → 重启 |
+| 卸载 | 完整退出 → `dsh plugin --profile desktop remove <已安装的包名>` → 检查用户 patch 是否还有手写行 → 重启 |
 
 `link:` 安装卸载后，插件目录仍可保留；删除它之前先确认 profile 不再引用。
 

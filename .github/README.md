@@ -22,6 +22,6 @@ dsh plugin --profile desktop add dsh-computer-use-ljl454@3.1.1
 
 ## 发行文件
 
-仓库运行文件来自 3.1.1 用户版 ZIP，发行身份为 `2427d72e3bd3cbd5`。仓库也包含桌面 worker、guest agent、子会话配置工具和弹窗守卫的源码。
+3.1.1 用户版 ZIP 的发行身份为 `2427d72e3bd3cbd5`。仓库也包含桌面 worker、guest agent、子会话配置工具和弹窗守卫的源码。
 
 [功能说明](../README.md) · [安装与排障](../INSTALL.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454)

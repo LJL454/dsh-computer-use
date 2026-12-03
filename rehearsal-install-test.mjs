@@ -3,7 +3,7 @@
  *
  * 候选包在构建目录里"能跑"，到了安装位置未必：相对 import 解析的是最终路径，`PACKAGE_ROOT`
  * 推出来的 helper 与素材路径也是。这一份测试因此把候选包**复制到模拟的 profile 结构**
- * （`<profile>/node_modules/@local/dsh-computer-use`），从那个位置加载并检查：
+ * （`<profile>/node_modules/dsh-computer-use-ljl454`），从那个位置加载并检查：
  *
  *   - 18 个工具、5 条路由都注册成功，`apply` 不抛；
  *   - 默认 helper 路径（`PACKAGE_ROOT/native/indicator-helper/build/*.exe`）真的存在；
@@ -29,7 +29,7 @@ if (SOURCE === undefined) {
   console.error('usage: node rehearsal-install-test.mjs --source <candidate package dir>');
   process.exit(2);
 }
-const LIVE = join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@local', 'dsh-computer-use');
+const LIVE = join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-computer-use-ljl454');
 
 let passed = 0;
 const failures = [];
@@ -66,8 +66,8 @@ const liveBefore = fingerprint(LIVE);
 console.log('\n== the candidate is staged where the host would install it ==');
 const staging = mkdtempSync(join(tmpdir(), 'dsh-profile-rehearsal-'));
 const profileRoot = join(staging, 'profile');
-const installed = join(profileRoot, 'node_modules', '@local', 'dsh-computer-use');
-mkdirSync(join(profileRoot, 'node_modules', '@local'), { recursive: true });
+const installed = join(profileRoot, 'node_modules', 'dsh-computer-use-ljl454');
+mkdirSync(dirname(installed), { recursive: true });
 // Node 24 的 cpSync 在这个环境里对整棵目录树静默无操作（返回后目标仍不存在），所以用
 // robocopy 拷贝：它按目录复制，退出码 0–7 都算成功，且会如实报出失败。
 try {
@@ -77,7 +77,7 @@ try {
 }
 check('the package is at the profile path', existsSync(join(installed, 'package.json')));
 const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-check('the package keeps its identity', manifest.name === '@local/dsh-computer-use', manifest.name);
+check('the package keeps its identity', manifest.name === 'dsh-computer-use-ljl454', manifest.name);
 check('it still exports the client entry', manifest.exports?.['./client'] === './client.js', JSON.stringify(manifest.exports));
 
 console.log('\n== the native helper and the character assets travel with it ==');

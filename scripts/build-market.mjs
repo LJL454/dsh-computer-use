@@ -6,7 +6,8 @@ import { parseArgs } from 'node:util';
 const repo = 'LJL454/dsh-computer-use';
 const repositoryUrl = `https://github.com/${repo}`;
 const indexUrl = 'https://ljl454.github.io/dsh-computer-use/index.json';
-const name = '@local/dsh-computer-use';
+const legacyName = '@local/dsh-computer-use';
+const { name: publishedName } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = new URL('../market-dist/', import.meta.url);
 const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -30,11 +31,11 @@ function marketVersion(release, minimumMajor) {
   const pkg = releaseFile(commit, 'package.json');
   const manifest = releaseFile(commit, 'release-manifest.json');
   const range = pkg.engines?.dsh;
-  if (pkg.name !== name || pkg.version !== version || typeof pkg.dsh?.bundle?.patch !== 'string' ||
+  if (![legacyName, publishedName].includes(pkg.name) || pkg.version !== version || typeof pkg.dsh?.bundle?.patch !== 'string' ||
       !range || range !== pkg.dsh?.compatibility?.dsh) {
     throw new Error(`${tag[0]} has incompatible package metadata`);
   }
-  if (manifest.name !== name || manifest.version !== version || !manifest.releaseBuildId || !manifest.files?.length) {
+  if (manifest.name !== pkg.name || manifest.version !== version || !manifest.releaseBuildId || !manifest.files?.length) {
     throw new Error(`${tag[0]} has an incomplete release manifest`);
   }
   const tracked = new Set(git(['ls-tree', '-r', '--name-only', commit, '-z']).split('\0').filter(Boolean));
@@ -46,7 +47,7 @@ function marketVersion(release, minimumMajor) {
   if (missing.length) throw new Error(`${tag[0]} is missing tracked release files: ${missing.join(', ')}`);
   const publishTimestamp = Math.floor(Date.parse(release.published_at) / 1000);
   if (!Number.isInteger(publishTimestamp) || publishTimestamp < 0) throw new Error(`${tag[0]} has no valid publication date`);
-  return { version, publishTimestamp, source: { type: 'git', url: repositoryUrl, commit }, engines: { dsh: range } };
+  return { name: pkg.name, version, publishTimestamp, source: { type: 'git', url: repositoryUrl, commit }, engines: { dsh: range } };
 }
 
 async function getReleases(file) {
@@ -95,21 +96,30 @@ const versions = releases.map(release => marketVersion(release, minimumMajor)).f
   .sort((a, b) => b.publishTimestamp - a.publishTimestamp);
 if (versions.length === 0) throw new Error('No eligible published release; leaving any existing market index intact');
 
+// DSH installs each Git version under the package name declared at its tagged commit.
+const versionsByName = new Map();
+for (const { name, ...version } of versions) {
+  if (!versionsByName.has(name)) versionsByName.set(name, []);
+  versionsByName.get(name).push(version);
+}
+
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="9" y="11" width="46" height="34" rx="6" fill="#1d4ed8"/><path d="m23 20 17 10-8 2-3 7z" fill="white"/><path d="M23 52h18" stroke="#1d4ed8" stroke-width="5" stroke-linecap="round"/></svg>';
 const index = {
   format: 1,
   title: { en: 'dsh-computer-use Official Source', zh: '电脑操作官方插件源' },
   description: { en: 'Stable releases for DeepSeek Harness on Windows.', zh: 'DeepSeek Harness Windows 版电脑操作插件的正式发行。' },
-  plugins: [{
+  plugins: Array.from(versionsByName, ([name, releases]) => ({
     name,
-    title: { en: 'Computer Use', zh: '电脑操作' },
+    title: name === legacyName && versionsByName.has(publishedName)
+      ? { en: 'Computer Use (legacy package)', zh: '电脑操作（旧包名）' }
+      : { en: 'Computer Use', zh: '电脑操作' },
     description: {
       en: 'Desktop, UI Automation, background browser and isolated app control for DeepSeek Harness on Windows.',
       zh: '支持前台桌面/UIA、后台浏览器与隔离应用、拟人鼠标和实时侧边栏接管。',
     },
     author: 'LJL454', homepage: repositoryUrl + '#readme', repository: { url: repositoryUrl },
-    icon: 'data:image/svg+xml;base64,' + Buffer.from(icon).toString('base64'), versions,
-  }],
+    icon: 'data:image/svg+xml;base64,' + Buffer.from(icon).toString('base64'), versions: releases,
+  })),
 };
 await mkdir(out, { recursive: true });
 await Promise.all([

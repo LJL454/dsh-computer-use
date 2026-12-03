@@ -16,9 +16,9 @@ function arg(key, fallback) {
   const index = process.argv.indexOf(key);
   return index >= 0 ? process.argv[index + 1] ?? fallback : fallback;
 }
-const name = arg('--name', '');
-if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || name === currentName || name.startsWith('@local/')) {
-  throw new Error('Pass --name with a valid npm package name you own, different from the local package name.');
+const name = arg('--name', currentName);
+if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || name.startsWith('@local/')) {
+  throw new Error('Pass --name with a valid npm package name you own.');
 }
 const outDir = resolve(arg('--out', join(ROOT, 'dist')));
 const slug = name.replace(/^@/, '').replaceAll('/', '-');
@@ -53,7 +53,7 @@ for (const file of sourcePack.files) {
   mkdirSync(dirname(target), { recursive: true });
   if (textExtensions.test(file.path)) {
     const original = readFileSync(source, 'utf8');
-    const rewritten = original.split(currentName).join(name);
+    const rewritten = original.split(currentName).join(name).replaceAll('@local/dsh-computer-use-presets', `${name}-presets`);
     writeFileSync(target, rewritten, 'utf8');
     if (original !== rewritten) renamedFiles++;
   } else cpSync(source, target);

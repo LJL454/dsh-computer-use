@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "name": "@local/dsh-computer-use",
+  "name": "dsh-computer-use-ljl454",
   "version": "3.1.1",
-  "builtAt": "2026-11-29T05:11:55.458Z",
-  "releaseBuildId": "2427d72e3bd3cbd5",
+  "builtAt": "2026-12-03T15:12:01.814Z",
+  "releaseBuildId": "ee71acf72da0ad44",
   "files": [
     {
       "name": "assets/blessings/lunar-eve-dumpling.jpg",
@@ -320,38 +320,38 @@
     {
       "name": "client.animation-settings.js",
       "bytes": 13567,
-      "sha256": "0f23a062eca9605b36193e7dddc659f2baeed5f8a4559e34d8333156f01e8ab1",
-      "sourceSha256": "0f23a062eca9605b36193e7dddc659f2baeed5f8a4559e34d8333156f01e8ab1"
+      "sha256": "8a7c62bb255ff800ca9f95e0619099c58531e41281f6eae15af8e6446d2c13e2",
+      "sourceSha256": "8a7c62bb255ff800ca9f95e0619099c58531e41281f6eae15af8e6446d2c13e2"
     },
     {
       "name": "client.blessing-card.js",
       "bytes": 42214,
-      "sha256": "94c12765f5a3c58301a34d622f6fcaaa73a1558de1d03040058a86f17ee846e9",
-      "sourceSha256": "94c12765f5a3c58301a34d622f6fcaaa73a1558de1d03040058a86f17ee846e9"
+      "sha256": "47bb1c40c7a7835d3bd2f7f6028efc98c12d55e399d4a5870ef7c556f955a5cb",
+      "sourceSha256": "47bb1c40c7a7835d3bd2f7f6028efc98c12d55e399d4a5870ef7c556f955a5cb"
     },
     {
       "name": "client.js",
       "bytes": 212972,
-      "sha256": "d89bd102dbdfb17614404d4a6ae67f4a77d99a5d32e75f235bc29f2c0387d8df",
-      "sourceSha256": "d89bd102dbdfb17614404d4a6ae67f4a77d99a5d32e75f235bc29f2c0387d8df"
+      "sha256": "5fb48185dc0dec37e26a78660b8905c5e8f8df43ada20d2d55b0d594f8c7372c",
+      "sourceSha256": "5fb48185dc0dec37e26a78660b8905c5e8f8df43ada20d2d55b0d594f8c7372c"
     },
     {
       "name": "client.pet-settings.js",
       "bytes": 24395,
-      "sha256": "fc6f21b2acd56b6d42875f8feaa5ed5e9396705bf08b1ab352fc1a27f9f48081",
-      "sourceSha256": "fc6f21b2acd56b6d42875f8feaa5ed5e9396705bf08b1ab352fc1a27f9f48081"
+      "sha256": "a55f74884f0028d7b456b6f27b642323f039fae470843ea6ee9abe5d692eb193",
+      "sourceSha256": "a55f74884f0028d7b456b6f27b642323f039fae470843ea6ee9abe5d692eb193"
     },
     {
       "name": "cordis.patch.yml",
       "bytes": 3408,
-      "sha256": "7c55d478f5cb83b63c753c531d5fe2c8d5d04b879ee77d0570d1768e4fb10dad",
-      "sourceSha256": "7c55d478f5cb83b63c753c531d5fe2c8d5d04b879ee77d0570d1768e4fb10dad"
+      "sha256": "20168772d609d3710bcd64509bd7bd0b4e12b23e1f5f302085a24c298f6baca5",
+      "sourceSha256": "20168772d609d3710bcd64509bd7bd0b4e12b23e1f5f302085a24c298f6baca5"
     },
     {
       "name": "doctor.mjs",
       "bytes": 15521,
-      "sha256": "5c949701573ec915d36f5bb8f4f9d77f8c1635d826d9e84a810307c10f8ee64d",
-      "sourceSha256": "5c949701573ec915d36f5bb8f4f9d77f8c1635d826d9e84a810307c10f8ee64d"
+      "sha256": "c78134c8a89c97a4c406b36c313846ac13ab156462578131679b3273d9057ed3",
+      "sourceSha256": "c78134c8a89c97a4c406b36c313846ac13ab156462578131679b3273d9057ed3"
     },
     {
       "name": "fix-profile-links.cmd",
@@ -368,8 +368,8 @@
     {
       "name": "index.js",
       "bytes": 436721,
-      "sha256": "d5a44a34d1a284dd3f68bdae15f624f3d36b1a19a59c71ecbb89d1ebf3a29743",
-      "sourceSha256": "d5a44a34d1a284dd3f68bdae15f624f3d36b1a19a59c71ecbb89d1ebf3a29743"
+      "sha256": "8b00612e86419f9468f80d9de517caa3920fb7e79ad8a2770274b2edfdb87ab8",
+      "sourceSha256": "8b00612e86419f9468f80d9de517caa3920fb7e79ad8a2770274b2edfdb87ab8"
     },
     {
       "name": "install-and-repair.cmd",
@@ -379,9 +379,9 @@
     },
     {
       "name": "INSTALL.md",
-      "bytes": 21777,
-      "sha256": "4e71f9fddebe96f25d845ffb58c91a36f1d055d16bfe57cc759b16a57ac418bc",
-      "sourceSha256": "4e71f9fddebe96f25d845ffb58c91a36f1d055d16bfe57cc759b16a57ac418bc"
+      "bytes": 21819,
+      "sha256": "ea7b2c14a07ee2768d14ed0312f7e36fba2511758c4b86cd78124eb59e5b998d",
+      "sourceSha256": "ea7b2c14a07ee2768d14ed0312f7e36fba2511758c4b86cd78124eb59e5b998d"
     },
     {
       "name": "interaction/indicator-supervisor.mjs",
@@ -704,8 +704,8 @@
     {
       "name": "internal/degraded.mjs",
       "bytes": 3623,
-      "sha256": "fdcb7e2318850aabdb7b0ce6b25cbd563630b72adbc7a763d02404e1900ba153",
-      "sourceSha256": "fdcb7e2318850aabdb7b0ce6b25cbd563630b72adbc7a763d02404e1900ba153"
+      "sha256": "6a755c3365d0756817de147e8b01541dfbb9a35c134806231be574a71d217965",
+      "sourceSha256": "6a755c3365d0756817de147e8b01541dfbb9a35c134806231be574a71d217965"
     },
     {
       "name": "internal/deliverables.mjs",
@@ -734,14 +734,14 @@
     {
       "name": "internal/doctor.mjs",
       "bytes": 29837,
-      "sha256": "74f4a4858a686f2dc15afa554ce3e67acab1ad32935ff27132dc0c396893c5f2",
-      "sourceSha256": "74f4a4858a686f2dc15afa554ce3e67acab1ad32935ff27132dc0c396893c5f2"
+      "sha256": "539bed1a72053aa21146699816fe7064d01a6349e169aa3609497e5ed69996a8",
+      "sourceSha256": "539bed1a72053aa21146699816fe7064d01a6349e169aa3609497e5ed69996a8"
     },
     {
       "name": "internal/documentation.mjs",
       "bytes": 32896,
-      "sha256": "b3dc28a33c91c0324dc6755b7346cecf858d00b270169772feabfcfb3a3724c4",
-      "sourceSha256": "b3dc28a33c91c0324dc6755b7346cecf858d00b270169772feabfcfb3a3724c4"
+      "sha256": "fdaf36236a509629968e82dce047c6b88e9ad1c7d8d41eb55920b0dd179c92d9",
+      "sourceSha256": "fdaf36236a509629968e82dce047c6b88e9ad1c7d8d41eb55920b0dd179c92d9"
     },
     {
       "name": "internal/element-authority.mjs",
@@ -890,8 +890,8 @@
     {
       "name": "internal/instance-registry.mjs",
       "bytes": 5810,
-      "sha256": "901710874b017d3927902ec8c5f72ab3f3951a2176f14da9f9fa07647f2d99cf",
-      "sourceSha256": "901710874b017d3927902ec8c5f72ab3f3951a2176f14da9f9fa07647f2d99cf"
+      "sha256": "517f748fc963e386c93b12e5c26e97ac56df63ab13b66c95ec415133d712bd9d",
+      "sourceSha256": "517f748fc963e386c93b12e5c26e97ac56df63ab13b66c95ec415133d712bd9d"
     },
     {
       "name": "internal/interaction-preset.mjs",
@@ -1034,8 +1034,8 @@
     {
       "name": "internal/profile-check.mjs",
       "bytes": 12347,
-      "sha256": "dd43d3ac5ab48aaa77132a2b16b670d096c2006caa014195e3adc25254215bde",
-      "sourceSha256": "dd43d3ac5ab48aaa77132a2b16b670d096c2006caa014195e3adc25254215bde"
+      "sha256": "c834aa6d908c92a47a4df9aebb4d13ed6711b5d22a390ca840cd2294c75dffa7",
+      "sourceSha256": "c834aa6d908c92a47a4df9aebb4d13ed6711b5d22a390ca840cd2294c75dffa7"
     },
     {
       "name": "internal/progress-ledger.mjs",
@@ -1124,8 +1124,8 @@
     {
       "name": "internal/routes/web-routes.mjs",
       "bytes": 90322,
-      "sha256": "d4965bf54770eacc657a680ee70eb4237624253104bac1bdc20d5fbe99679cab",
-      "sourceSha256": "d4965bf54770eacc657a680ee70eb4237624253104bac1bdc20d5fbe99679cab"
+      "sha256": "7997c6656343f03e6e1f9253aebd3011725a6a0a472f283c0380e6c94e43dcb0",
+      "sourceSha256": "7997c6656343f03e6e1f9253aebd3011725a6a0a472f283c0380e6c94e43dcb0"
     },
     {
       "name": "internal/schema-visibility.mjs",
@@ -1364,32 +1364,32 @@
     {
       "name": "package.json",
       "bytes": 4205,
-      "sha256": "d24d8ff3adff6021fb3abf35b11257602a13a83c57171409218de79f86dffbbb",
-      "sourceSha256": "d24d8ff3adff6021fb3abf35b11257602a13a83c57171409218de79f86dffbbb"
+      "sha256": "0e1803dd12a9c51ee650151752492f1babfabd63b07ba94fda08ce89a77c5beb",
+      "sourceSha256": "0e1803dd12a9c51ee650151752492f1babfabd63b07ba94fda08ce89a77c5beb"
     },
     {
       "name": "presets/cordis.patch.yml",
       "bytes": 9775,
-      "sha256": "e47a10ef29d0f24ab51139bbd248cb07a645d169b37b17ef4d1d5f303f1d334d",
-      "sourceSha256": "e47a10ef29d0f24ab51139bbd248cb07a645d169b37b17ef4d1d5f303f1d334d"
+      "sha256": "44e372860548058d33caebdfb0874e069031c904c4c4b1b88574a4880df5921d",
+      "sourceSha256": "44e372860548058d33caebdfb0874e069031c904c4c4b1b88574a4880df5921d"
     },
     {
       "name": "presets/package.json",
       "bytes": 720,
-      "sha256": "361889bb9ec09ee85971dce2fe11ec2bb4f0db2f1a1ccfd378984977c83c081a",
-      "sourceSha256": "361889bb9ec09ee85971dce2fe11ec2bb4f0db2f1a1ccfd378984977c83c081a"
+      "sha256": "9c036e32de2dd1c74b8ef0def77abf6cd8201e5fbd3b6aeec57fd12ebc91bea0",
+      "sourceSha256": "9c036e32de2dd1c74b8ef0def77abf6cd8201e5fbd3b6aeec57fd12ebc91bea0"
     },
     {
       "name": "presets/README.md",
       "bytes": 1888,
-      "sha256": "f9e15405e5fa7af8e3e27e7fb4089651bce112d5d6435ff108737677c263f6bd",
-      "sourceSha256": "f9e15405e5fa7af8e3e27e7fb4089651bce112d5d6435ff108737677c263f6bd"
+      "sha256": "28f2bcc68b4c45568d0e0bdcecc5bb4d9fb94ffc8cebc794994253d8ff1e8aaf",
+      "sourceSha256": "28f2bcc68b4c45568d0e0bdcecc5bb4d9fb94ffc8cebc794994253d8ff1e8aaf"
     },
     {
       "name": "README.md",
-      "bytes": 40451,
-      "sha256": "9877e073b1d85890ede7b1136a6f70c6515eb4f59640be8a7b51cf489ad574db",
-      "sourceSha256": "9877e073b1d85890ede7b1136a6f70c6515eb4f59640be8a7b51cf489ad574db"
+      "bytes": 40212,
+      "sha256": "ed055a7ced4216c1d22dd71574d2be334f6583143d49a6e9e0b92e7ef883ca70",
+      "sourceSha256": "ed055a7ced4216c1d22dd71574d2be334f6583143d49a6e9e0b92e7ef883ca70"
     },
     {
       "name": "setup.mjs",

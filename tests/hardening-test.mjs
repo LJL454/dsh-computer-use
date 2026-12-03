@@ -121,7 +121,7 @@ console.log('\n== one owner per host root ==');
     second.errors.join(' | '));
 
   const status = await callRoute(first.routes.get('/computer-use/status'));
-  check('the first instance stays usable', status?.ok === true && status?.runtime?.instance?.packageName === '@local/dsh-computer-use');
+  check('the first instance stays usable', status?.ok === true && status?.runtime?.instance?.packageName === 'dsh-computer-use-ljl454');
   check('the first status counts the duplicate attempt', status?.runtime?.instance?.duplicateAttempts === 1, JSON.stringify(status?.runtime?.instance));
   check('the first status reports a release identity', typeof status?.runtime?.release?.buildId === 'string' && status.runtime.release.buildId.length === 16, JSON.stringify(status?.runtime?.release));
 
@@ -262,25 +262,25 @@ console.log('\n== profile: link, bundle and duplicate-mount diagnostics ==');
   const profileDir = join(root, 'profile');
   mkdirSync(pluginDir, { recursive: true });
   mkdirSync(profileDir, { recursive: true });
-  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: '@local/dsh-computer-use', version: '1.40.0' }), 'utf8');
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: 'dsh-computer-use-ljl454', version: '1.40.0' }), 'utf8');
   writeFileSync(join(profileDir, 'package.json'), JSON.stringify({
     name: 'profile',
-    dependencies: { '@local/dsh-computer-use': 'link:../plugin', '@local/dsh-token-guard': 'link:../legacy' },
+    dependencies: { 'dsh-computer-use-ljl454': 'link:../plugin', '@local/dsh-token-guard': 'link:../legacy' },
     dsh: { profile: { bundles: [] } },
   }), 'utf8');
-  writeFileSync(join(profileDir, 'cordis.patch.yml'), "- insert:\n    - id: computer-use\n      name: '@local/dsh-computer-use'\n", 'utf8');
+  writeFileSync(join(profileDir, 'cordis.patch.yml'), "- insert:\n    - id: computer-use\n      name: 'dsh-computer-use-ljl454'\n", 'utf8');
 
   const report = inspectProfile({ profile: profileDir, pluginRoot: pluginDir });
   const codes = report.findings.map((entry) => entry.code);
-  check('the link target resolves', report.dependency?.package?.name === '@local/dsh-computer-use', JSON.stringify(report.dependency));
+  check('the link target resolves', report.dependency?.package?.name === 'dsh-computer-use-ljl454', JSON.stringify(report.dependency));
   check('BUNDLE_NOT_ENABLED is reported', codes.includes('BUNDLE_NOT_ENABLED'), codes.join(','));
   check('PROFILE_EXTRA_MOUNT is reported', codes.includes('PROFILE_EXTRA_MOUNT'), codes.join(','));
   check('LEGACY_DEPENDENCY_ACTIVE is reported', codes.includes('LEGACY_DEPENDENCY_ACTIVE'), codes.join(','));
 
   writeFileSync(join(profileDir, 'package.json'), JSON.stringify({
     name: 'profile',
-    dependencies: { '@local/dsh-computer-use': 'link:../plugin' },
-    dsh: { profile: { bundles: ['@local/dsh-computer-use', '@local/dsh-computer-use'] } },
+    dependencies: { 'dsh-computer-use-ljl454': 'link:../plugin' },
+    dsh: { profile: { bundles: ['dsh-computer-use-ljl454', 'dsh-computer-use-ljl454'] } },
   }), 'utf8');
   const duplicated = inspectProfile({ profile: profileDir, pluginRoot: pluginDir });
   check('PROFILE_BUNDLE_DUPLICATE is reported',
@@ -289,8 +289,8 @@ console.log('\n== profile: link, bundle and duplicate-mount diagnostics ==');
 
   writeFileSync(join(profileDir, 'package.json'), JSON.stringify({
     name: 'profile',
-    dependencies: { '@local/dsh-computer-use': 'link:../plugin' },
-    dsh: { profile: { bundles: ['@local/dsh-computer-use'] } },
+    dependencies: { 'dsh-computer-use-ljl454': 'link:../plugin' },
+    dsh: { profile: { bundles: ['dsh-computer-use-ljl454'] } },
   }), 'utf8');
   writeFileSync(join(profileDir, 'cordis.patch.yml'), '# no duplicate row\n', 'utf8');
   const clean = inspectProfile({ profile: profileDir, pluginRoot: pluginDir });

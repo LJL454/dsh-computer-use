@@ -17,7 +17,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
 /** The package this check is about. */
-export const PACKAGE_NAME = '@local/dsh-computer-use';
+export const PACKAGE_NAME = 'dsh-computer-use-ljl454';
 /** Packages merged into this one; still being enabled is a migration warning. */
 export const LEGACY_PACKAGES = ['@local/dsh-token-guard', '@local/dsh-app-launch'];
 /** Core packages that must come from the host, not the profile or the plugin tree. */

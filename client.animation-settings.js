@@ -14,7 +14,7 @@
  * 旧缓存，所以发布时入口必须被 touch。
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-computer-use',
+  id: 'dsh-computer-use-ljl454',
   chunk: 'client.animation-settings.js',
   factory(require) {
     /** The platform seed may hand back a namespace object; accept both shapes. */

@@ -471,7 +471,7 @@ export function collectDoctorReport({
   return {
     ok: fatal === 0,
     phases,
-    plugin: '@local/dsh-computer-use',
+    plugin: 'dsh-computer-use-ljl454',
     version: effectiveVersion,
     mode,
     platform,

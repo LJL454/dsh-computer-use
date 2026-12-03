@@ -106,7 +106,7 @@ export function createDocumentation({ version = '0.0.0', protocol = 0, capabilit
 
   const sections = {
     overview: () => [
-      `@local/dsh-computer-use ${version} — 电脑操作 (Windows screen, mouse, keyboard, UI Automation, browser over CDP).`,
+      `dsh-computer-use-ljl454 ${version} — 电脑操作 (Windows screen, mouse, keyboard, UI Automation, browser over CDP).`,
       '',
       'Start here:',
       '  · `computer_observe` is one call for a screenshot and/or the window list and/or the UI Automation tree and/or text. Prefer it over chaining separate reads.',

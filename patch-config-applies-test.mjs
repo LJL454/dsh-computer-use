@@ -4,7 +4,7 @@
  * `cordis.patch.yml` 是宿主读到的那一行配置。它一旦写错（键名拼错、YAML 方言不对、值类型不对），
  * 症状是"插件照常加载但功能没开"，很难从界面上看出来。所以这里做两件事：
  *
- *   1. 用**宿主自己的** YAML 方言解析，取出 `@local/dsh-computer-use` 这一行的 `config`；
+ *   1. 用**宿主自己的** YAML 方言解析，取出 `dsh-computer-use-ljl454` 这一行的 `config`；
  *   2. 把这份 config **原样**喂给 `apply()`，用假后端 + 假 helper 跑一次写操作 —— 断言覆盖层真的
  *      被拉起来（`beginScope` 出现在 helper 的命令日志里），而不是"配置里写了却没生效"。
  *
@@ -52,7 +52,7 @@ function findRow(value) {
     return null;
   }
   if (value === null || typeof value !== 'object') return null;
-  if (value.name === '@local/dsh-computer-use') return value;
+  if (value.name === 'dsh-computer-use-ljl454') return value;
   for (const child of Object.values(value)) {
     const found = findRow(child);
     if (found !== null) return found;
@@ -61,7 +61,7 @@ function findRow(value) {
 }
 
 const row = findRow(document);
-check('the plugin row is present exactly once', (JSON.stringify(document).match(/"@local\/dsh-computer-use"/g) ?? []).length === 1, 'multiple rows would double-register routes');
+check('the plugin row is present exactly once', (JSON.stringify(document).match(/"dsh-computer-use-ljl454"/g) ?? []).length === 1, 'multiple rows would double-register routes');
 const config = row?.config ?? {};
 check('the row carries a config', typeof config === 'object' && config !== null, typeof config);
 

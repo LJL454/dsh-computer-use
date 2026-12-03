@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-computer-use',
+  id: 'dsh-computer-use-ljl454',
   chunk: 'client.blessing-card.js',
   factory(require) {
     const reactModule = require('react');

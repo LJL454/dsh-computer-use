@@ -44,7 +44,7 @@ export function applyDegraded(ctx, config, error) {
     code: error?.code ?? 'HOST_PACKAGE_IMPORT_FAILED',
     message: String(error?.message ?? error),
     resolution: error?.resolution ?? null,
-    plugin: '@local/dsh-computer-use',
+    plugin: 'dsh-computer-use-ljl454',
     version: versionOf(),
     executable: process.execPath ?? '',
     electron: process.versions.electron ?? null,

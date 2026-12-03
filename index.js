@@ -9,7 +9,7 @@ import { resolveInteractionDefaults, describeInteractionPreset, normalizeInterac
 import { createHostAuthority } from './internal/host-authority.mjs';
 import { boundedStage } from './internal/bounded-stage.mjs';
 /**
- * Host half of @local/dsh-computer-use — the "电脑操作" capability.
+ * Host half of dsh-computer-use-ljl454 — the "电脑操作" capability.
  *
  * It owns three things:
  *   1. a lazy singleton PowerShell backend (screenshots, SendInput, UI Automation);
@@ -549,7 +549,7 @@ export function apply(ctx, config = {}) {
    */
   const claim = claimInstance({
     ctx,
-    packageName: '@local/dsh-computer-use',
+    packageName: 'dsh-computer-use-ljl454',
     version: VERSION,
     root: PACKAGE_ROOT,
   });
@@ -7442,7 +7442,7 @@ export function apply(ctx, config = {}) {
       delegated: lineageFor(sessionId).isSubagent,
     },
     ok: true,
-    plugin: '@local/dsh-computer-use',
+    plugin: 'dsh-computer-use-ljl454',
     version: VERSION,
     // **已验证**的构建号：只有显式校验（`/doctor`、安装/修复流程）逐文件哈希之后才有值，挂载后是
     // `null`。`null` 表示"还没人查过"，不是"这一版坏了"；想知道清单自称是哪一版，看

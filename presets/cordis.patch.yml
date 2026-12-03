@@ -31,7 +31,7 @@
         name: '@deepseek-ai/dsh-tool-pwsh'
       - id: tool-fs
         name: '@deepseek-ai/dsh-tool-fs'
-      # 这里刻意不再挂第二份 @local/dsh-computer-use。
+      # 这里刻意不再挂第二份 dsh-computer-use-ljl454。
       #
       # 上面第 14 行已经有一个全局实例，而每次 apply() 都会新建自己的会话授权表、
       # 可见性管理器和后台执行状态，并注册同一批 /computer-use/* 路由；宿主
