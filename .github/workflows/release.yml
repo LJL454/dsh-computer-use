@@ -31,18 +31,31 @@ jobs:
             }
           }
           node doctor.mjs --release
-      - name: Pack release and checksum
+      - name: Pack npm and Windows archives from the same files
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           $pack = npm pack --ignore-scripts --pack-destination dist --json | ConvertFrom-Json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $archive = Join-Path dist $pack.filename
-          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
-          "$sha  $($pack.filename)" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          $folder = "dsh-computer-use-$($pack.version)-user"
+          $zip = "dist/$folder.zip"
+          tar -xzf $archive -C dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node dist/package/doctor.mjs --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Rename-Item -LiteralPath dist/package -NewName $folder
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "dist/$folder").Path, (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $true)
+          Get-FileHash -Algorithm SHA256 -LiteralPath @($archive, $zip) | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           "RELEASE_ARCHIVE=$archive" >> $env:GITHUB_ENV
+          "RELEASE_ZIP=$zip" >> $env:GITHUB_ENV
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME $env:RELEASE_ARCHIVE dist/SHA256SUMS.txt --verify-tag --generate-notes
+        run: |
+          $notes = ".github/releases/$env:GITHUB_REF_NAME.md"
+          $options = if (Test-Path -LiteralPath $notes) { @('--notes-file', $notes) } else { @('--generate-notes') }
+          gh release create $env:GITHUB_REF_NAME $env:RELEASE_ARCHIVE $env:RELEASE_ZIP dist/SHA256SUMS.txt --verify-tag --title "DSH Computer Use $($env:GITHUB_REF_NAME.Substring(1)) 用户版" @options

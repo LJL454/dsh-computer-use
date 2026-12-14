@@ -172,6 +172,7 @@ function abortError() {
 }
 
 globalThis.fetch = (url, options = {}) => {
+  if (url === '/computer-use/update-status') return Promise.resolve({ok:true,json:async()=>({ok:true})});
   const method = options.method ?? 'GET';
   const entry = { url, method, body: options.body, signal: options.signal };
   requests.push(entry);
@@ -257,10 +258,12 @@ check("exports inject: ['slots']", Array.isArray(exports_.inject) && exports_.in
 console.log('\n== slot registration ==');
 const injections = [];
 const slotRegistrations = [];
+const pluginCleanups = [];
 const slotContext = {
   effect(fn) {
-    fn();
-    return () => {};
+    const cleanup = fn();
+    if (typeof cleanup === 'function') pluginCleanups.push(cleanup);
+    return cleanup;
   },
   slots: {
     inject(key, factory) {
@@ -275,12 +278,17 @@ const slotContext = {
 };
 
 exports_.apply(slotContext);
+// The holiday watcher belongs to the whole application. Dispose that separate
+// effect before measuring the session chip's own focus listeners and polling.
+for (const cleanup of pluginCleanups.reverse()) cleanup();
 check('a style element was injected', styleElements.length === 1 && styleElements[0].textContent.includes('.dsh-cu-chip'));
-// 客户端现在注册**两处**：设置左栏的「动画设置」与合成器上的「电脑操作」芯片。
+// 设置、会话开关和前台审批分别占用独立插槽。
 // 这里关心的是芯片，所以按 slot 名字挑，而不是拿第一个（顺序变了测试就跟着坏）。
 const chipInjections = injections.filter((key) => key === 'conversation.input.left');
 check('injected into conversation.input.left', chipInjections.length === 1, injections.join(', '));
-check('registered the settings section and the chip', slotRegistrations.length === 2, String(slotRegistrations.length));
+check('registered settings, the chip and the approval dock',
+  slotRegistrations.length === 3 && ['settings.section','conversation.input.left','conversation.input.dock']
+    .every(name => slotRegistrations.some(row => row.options.name === name)), String(slotRegistrations.length));
 const entry = slotRegistrations.find((one) => one.options.name === 'conversation.input.left');
 check('slot name is conversation.input.left', entry?.options.name === 'conversation.input.left', String(entry?.options.name));
 check('entry id is computer-use', entry?.options.id === 'computer-use', String(entry?.options.id));
@@ -291,7 +299,9 @@ check('entry does not reuse a shipped id', !['permission', 'plan', 'model', 'act
 console.log('\n== render, capability off ==');
 function render(props) {
   hookIndex = 0;
-  return entry.component(props);
+  const wrapper = entry.component(props);
+  const group = wrapper?.props.children.find(child => child?.props?.className === 'dsh-cu-chip-group');
+  return wrapper === null ? null : group.props.children.find(child => child?.props?.className === 'dsh-cu-chip');
 }
 
 const off = render({ sessionId: 'session-1' });
@@ -349,7 +359,7 @@ hookIndex = 0;
 entry.component({ sessionId: 'session-unsupported' });
 await sleep(10);
 hookIndex = 0;
-const unsupported = entry.component({ sessionId: 'session-unsupported' });
+const unsupported = render({ sessionId: 'session-unsupported' });
 check('renders data-state=unsupported', unsupported.props['data-state'] === 'unsupported', String(unsupported.props['data-state']));
 check('the chip is disabled', unsupported.props.disabled === true, String(unsupported.props.disabled));
 check('aria-pressed stays false', unsupported.props['aria-pressed'] === false);
@@ -545,11 +555,10 @@ await sleep(IDLE_SYNC_MS + 400);
 check('a hidden page does not keep asking', read().length - beforeHidden <= 1, `${beforeHidden} -> ${read().length}`);
 globalThis.document.visibilityState = 'visible';
 
-// Unmount the way the shell does: the Session goes away, so `sessionId` becomes undefined and
-// the effect's cleanup must run. An effect that outlives its render would keep hitting the host
-// forever, which is why this is asserted rather than assumed.
+// React also disposes the independent update-notice effect on unmount.
 hookIndex = 0;
 entry.component({});
+for (const cleanup of hookCleanups) if (typeof cleanup === 'function') cleanup();
 const afterUnmount = read().length;
 check('the listeners are removed on unmount', documentTarget.listenerCount('visibilitychange') === 0 && windowTarget.listenerCount('focus') === 0);
 documentTarget.dispatch('visibilitychange');

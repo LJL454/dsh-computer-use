@@ -6,7 +6,7 @@
  * `globalThis`：同一个 Node 进程可以承载两个独立宿主（测试、嵌入式 SDK），它们并不共享
  * 授权表和路由。
  *
- * 所以登记表挂在 **host root** 上：`ctx.root` 是 cordis 的根上下文，同一个宿主里的所有
+ * 所以登记表挂在 Cordis 的根上下文上。同一个宿主里的所有
  * 模块副本拿到的是同一个对象；不同宿主各有各的 root。没有 root 的上下文（单元测试里的
  * 假 ctx）退回到模块内的 WeakMap，按 ctx 对象隔离，不会把两个测试实例误判成重复挂载。
  *
@@ -23,11 +23,15 @@ const localRegistries = new WeakMap();
 
 /**
  * Pick the registry owned by this host.
- * @param ctx - plugin context; `ctx.root` identifies the host when cordis provides it.
+ * @param ctx - plugin context, identified by Cordis' shared Context.root symbol.
  * @returns a registry object with an `instances` Map.
  */
 function registryFor(ctx) {
-  const scope = ctx !== null && typeof ctx === 'object' ? (ctx.root ?? ctx) : null;
+  // Cordis 4.2 treats unknown string keys as undeclared service reads and throws.
+  // Older contexts and test adapters may expose an ordinary root property.
+  const scope = ctx !== null && typeof ctx === 'object'
+    ? ctx[Symbol.for('cordis.root')] ?? ('root' in ctx ? ctx.root : undefined) ?? ctx
+    : null;
   if (scope === null || (typeof scope !== 'object' && typeof scope !== 'function')) {
     // No context at all: a single module-local registry is the only honest fallback.
     return globalRegistry();
@@ -46,7 +50,7 @@ function registryFor(ctx) {
   } catch {
     // A frozen context cannot carry the marker. Falling back to a per-ctx registry still
     // catches duplicate mounts in this module copy, and reports why it is weaker.
-    return localRegistry(ctx);
+    return localRegistry(scope);
   }
 }
 

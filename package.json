@@ -1,6 +1,6 @@
 {
   "name": "dsh-computer-use-ljl454",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "license": "MIT",
   "author": "LJL454 <134773405+LJL454@users.noreply.github.com>",
   "type": "module",
@@ -38,7 +38,7 @@
     },
     "manifestVersion": 1,
     "compatibility": {
-      "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0",
+      "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0",
       "node": ">=20",
       "systems": [
         "win32"
@@ -50,7 +50,8 @@
         "0.2.1-rc.1": "unknown",
         "0.2.1-rc.2": "compatible",
         "0.2.1-rc.3": "compatible",
-        "0.2.2-rc.5": "compatible"
+        "0.2.2-rc.5": "compatible",
+        "0.3.0-rc.1": "compatible"
       },
       "dshOperations": {
         "0.2.1-rc.2": {
@@ -66,6 +67,12 @@
           "rollback": "unknown"
         },
         "0.2.2-rc.5": {
+          "install": "unknown",
+          "start": "passed",
+          "uninstall": "unknown",
+          "rollback": "unknown"
+        },
+        "0.3.0-rc.1": {
           "install": "unknown",
           "start": "passed",
           "uninstall": "unknown",
@@ -129,11 +136,11 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-scope": ">=0.2.1-rc.2 <0.3.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.2 <0.3.0"
+    "@deepseek-ai/dsh-scope": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-scope": {
@@ -142,5 +149,15 @@
     "@deepseek-ai/dsh-tools": {
       "optional": true
     }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "computer-use",
+    "windows",
+    "desktop-automation"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   }
 }

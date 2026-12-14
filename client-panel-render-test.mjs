@@ -44,8 +44,12 @@ const React = {
     };
     return [hookState[index], set];
   },
-  useEffect(fn) {
-    pendingEffects.push(fn);
+  useCallback(fn) { return fn; },
+  useEffect(fn, deps) {
+    const index = hookCursor++;
+    const prior = hookState[index];
+    if (!deps || !prior || deps.some((value, i) => value !== prior[i])) pendingEffects.push(fn);
+    hookState[index] = deps;
   },
   useRef(initial) {
     const index = hookCursor;
@@ -90,19 +94,29 @@ function findAll(tree, predicate, found = []) {
 /* --------------------------------------------------------------- loading -- */
 
 let pluginModule = null;
+const chunks = new Map();
+const load = name => {
+  if (name === 'react') return React;
+  throw new Error('unexpected require: ' + name);
+};
+load.async = async name => {
+  const key = name.replace(/^\.\//, '');
+  if (!chunks.has(key)) throw new Error('missing chunk: ' + key);
+  return chunks.get(key);
+};
 globalThis.window = {
+  dispatchEvent: () => true,
   __ModuleLoader__: {
-    load: ({ factory }) => {
-      pluginModule = factory((name) => {
-        if (name === 'react') return React;
-        throw new Error(`unexpected require: ${name}`);
-      });
+    load: ({ factory, chunk }) => {
+      if (chunk) chunks.set(chunk, factory(load));
+      else pluginModule = factory(load);
     },
   },
 };
 globalThis.document = documentStub;
 // eslint-disable-next-line no-new-func
 new Function(SOURCE)();
+new Function(readFileSync(join(HERE, 'client.animation-settings.js'), 'utf8'))();
 
 const registrations = [];
 const ctx = {
@@ -116,14 +130,13 @@ const ctx = {
 };
 pluginModule.apply(ctx);
 
-// 设置页就是唯一的入口（芯片已按设计移除）。后面所有渲染都用它。
-const effects = { component: registrations.find((one) => one.descriptor.name === 'settings.section')?.component };
+const effects = {};
 
 console.log('\n== 动画设置 in the settings sidebar, and only the 电脑操作 chip in the composer ==');
-check('two entries are registered', registrations.length === 2, registrations.map((one) => one.descriptor.id).join(', '));
+check('approval has its own dock', registrations.length === 3 && registrations.some(r => r.descriptor.name === 'conversation.input.dock'));
 const section = registrations.find((one) => one.descriptor.name === 'settings.section');
 check('one is the settings section', section !== undefined, registrations.map((one) => one.descriptor.name).join(', '));
-check('the section is labelled 动画设置', section?.descriptor.label?.() === '动画设置', String(section?.descriptor.label?.()));
+check('the section is labelled 电脑控制插件', section?.descriptor.label?.() === '电脑控制插件', String(section?.descriptor.label?.()));
 check('the section is NOT inside the plugin-inventory page', registrations.every((one) => one.descriptor.name !== 'plugins.item'));
 const chips = registrations.filter((one) => one.descriptor.name === 'conversation.input.left');
 check('exactly one composer chip', chips.length === 1, chips.map((one) => one.descriptor.id).join(', '));
@@ -150,10 +163,23 @@ globalThis.fetch = async (url, options = {}) => {
   return nextReply();
 };
 
-console.log('\n== the settings card renders its rows directly ==');
+console.log('\n== load appearance through the settings navigation and the real client chunk ==');
+{
+  const nav = render(section.component).tree;
+  find(nav, node => node.type === 'button' && node.children[0] === '外观与覆盖层').props.onClick();
+  const slot = find(render(section.component).tree, node => node.props?.section === 'appearance');
+  hookState = [];
+  render(slot.type, slot.props);
+  await new Promise(resolve => setTimeout(resolve,0));
+  const ready = render(slot.type, slot.props).tree;
+  check('the appearance chunk loaded', typeof ready.type === 'function');
+  effects.component = ready.type;
+  hookState = [];
+}
+const control = (tree,key) => find(find(tree,n=>n.props?.key === key), n=>n.type === 'input');
 {
   const first = render(effects.component, {});
-  check('no trigger button: a settings card has nothing to expand', find(first.tree, (node) => node.type === 'button') === null);
+  check('the appearance page renders its controls directly', !!control(first.tree,'bannerCharacter'));
   check('it renders as a settings card', find(first.tree, (node) => node.props?.className === 'dsh-cu-settings') !== null);
   check('it reads the preferences route', calls.length === 1 && /\/computer-use\/visual-preferences$/.test(calls[0].url), JSON.stringify(calls));
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -165,12 +191,12 @@ console.log('\n== it shows one row per setting ==');
   const panel = find(second.tree, (node) => node.props?.className === 'dsh-cu-settings');
   check('the card is there', panel !== null);
   const boxes = findAll(second.tree, (node) => node.type === 'input');
-  // 8 个开关 + 2 个人物高度滑块（日常伴随是独立的一组，排在最前）。select 不是 input。
-  check('one control per setting', boxes.length === 10, String(boxes.length));
+  const sliders = findAll(second.tree, node => node.props?.row && typeof node.type === 'function');
+  check('nine switches and four size/opacity/offset editors', boxes.length === 9 && sliders.length === 4, String(boxes.length));
   const labels = findAll(second.tree, (node) => node.props?.className === 'dsh-cu-fx-name').map((node) => node.children[0]);
-  check('each row is named', labels.length === 11 && labels.every((label) => typeof label === 'string' && label !== ''), JSON.stringify(labels));
+  check('each row is named', labels.length === 13 && [...labels,...sliders.map(s=>s.props.row.label)].every((label) => typeof label === 'string' && label !== ''), JSON.stringify(labels));
   check('the companion switch is its own row', labels.some((label) => typeof label === 'string' && label.includes('显示鼠标角色')), JSON.stringify(labels));
-  check('the panel says the safety channels are untouched', /Esc 取消不受这些开关影响/.test(SOURCE));
+  check('the panel says the safety channels are untouched', !!find(second.tree, n => n.props?.className === 'dsh-cu-fx-foot' && /Esc 取消不受这些开关影响/.test(n.children[0])));
   const checked = boxes.filter((box) => box.props.checked === true).map((box) => box.props['aria-label'] ?? box.key);
   check('the values come from the host, not from a local guess', boxes.filter((box) => box.props.checked).length === 2, String(boxes.filter((box) => box.props.checked).length));
 }
@@ -179,9 +205,7 @@ console.log('\n== flipping a switch posts exactly that change ==');
 {
   const before = calls.length;
   const first = render(effects.component, {});
-  const boxes = findAll(first.tree, (node) => node.type === 'input');
-  // 第 2 个是「横幅角色」：它此刻是关的，点一下应该只发这一个键。
-  const target = boxes[2];
+  const target = control(first.tree,'bannerCharacter');
   nextReply = () => ({
     ok: true,
     json: async () => ({
@@ -199,8 +223,7 @@ console.log('\n== flipping a switch posts exactly that change ==');
   check('a POST was sent', post !== undefined, JSON.stringify(calls.slice(before)));
   check('only the changed key is sent', JSON.stringify(post?.body) === JSON.stringify({ values: { bannerCharacter: true } }), JSON.stringify(post?.body));
   const after = render(effects.component, {});
-  const boxesAfter = findAll(after.tree, (node) => node.type === 'input');
-  check('the reply is what the panel shows', boxesAfter[2]?.props.checked === true, JSON.stringify(boxesAfter.map((box) => box.props.checked)));
+  check('the reply is what the panel shows', control(after.tree,'bannerCharacter')?.props.checked === true);
 }
 
 console.log('\n== a refused or failed save is reported, not hidden ==');
@@ -210,7 +233,7 @@ console.log('\n== a refused or failed save is reported, not hidden ==');
     json: async () => ({ ok: true, values: { enabled: false, bannerCharacter: false, cursorCharacter: false, cursorHalo: true, edgeBreathing: true, reducedMotion: false }, settingsRevision: 5, rejected: [{ key: 'cursorHalo', reason: 'must be a boolean' }] }),
   });
   let tree = render(effects.component, {}).tree;
-  findAll(tree, (node) => node.type === 'input')[3].props.onChange({ target: { checked: false } });
+  control(tree,'cursorHalo').props.onChange({ target: { checked: false } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   tree = render(effects.component, {}).tree;
   const note = find(tree, (node) => node.props?.className === 'dsh-cu-fx-error');

@@ -28,51 +28,38 @@ function check(label, condition, detail) {
 }
 
 console.log('\n== the panel and the host agree on the setting names ==');
-const rowsBlock = source.slice(source.indexOf('const EFFECT_ROWS = ['), source.indexOf('];', source.indexOf('const EFFECT_ROWS = [')));
-const panelKeys = [...rowsBlock.matchAll(/key:\s*'([A-Za-z]+)'/g)].map((match) => match[1]);
-// 伴随开关单独一行（COMPANION_ROW），不在 EFFECT_ROWS 里。
-const companionKey = /const COMPANION_ROW = \{\s*key: '([A-Za-z]+)'/.exec(source)?.[1];
-if (companionKey !== undefined) panelKeys.push(companionKey);
+const panel = readFileSync(join(HERE,'client.animation-settings.js'), 'utf8');
+const rows = panel.slice(panel.indexOf('const EFFECT_ROWS'), panel.indexOf('function rowText'));
+const panelKeys = [...rows.matchAll(/key:\s*'([A-Za-z]+)'/g)].map(match=>match[1]);
 const hostKeys = Object.keys(VISUAL_DEFAULTS);
-
-/**
- * 面板只有**开关**这一种行（`effectRow` 只渲染布尔）。
- *
- * 数值/枚举类设置（主题、两处高度）没有对应的控件，所以它们不在面板上——这是**设计**，
- * 不是漏配。这里把它们显式列出来：将来新增一个设置，要么在面板上有开关、要么必须写进这份
- * 清单，不能默默溜过去。
- */
-const ADVANCED_KEYS = ['bannerTheme', 'bannerCharacterHeightDip', 'cursorCharacterHeightDip'];
-const booleanHostKeys = hostKeys.filter((key) => !ADVANCED_KEYS.includes(key));
-
+const booleanHostKeys = hostKeys.filter(key=>typeof VISUAL_DEFAULTS[key] === 'boolean');
+const advanced = hostKeys.filter(key=>typeof VISUAL_DEFAULTS[key] !== 'boolean');
+check('slider and choice controls cover non-boolean preferences',advanced.every(key=>panelKeys.includes(key)),JSON.stringify(advanced));
 check('the panel has rows', panelKeys.length >= 4, JSON.stringify(panelKeys));
 check('every panel key is a host setting', panelKeys.every((key) => hostKeys.includes(key)), JSON.stringify(panelKeys.filter((key) => !hostKeys.includes(key))));
 check('every boolean host setting has a panel row', booleanHostKeys.every((key) => panelKeys.includes(key)),
   JSON.stringify(booleanHostKeys.filter((key) => !panelKeys.includes(key))));
-check('the advanced (non-boolean) settings are the documented three', ADVANCED_KEYS.every((key) => hostKeys.includes(key)),
-  JSON.stringify(ADVANCED_KEYS.filter((key) => !hostKeys.includes(key))));
-check('every host setting is classified', hostKeys.every((key) => panelKeys.includes(key) || ADVANCED_KEYS.includes(key)),
-  JSON.stringify(hostKeys.filter((key) => !panelKeys.includes(key) && !ADVANCED_KEYS.includes(key))));
+check('every host setting has a control', hostKeys.every(key=>panelKeys.includes(key)),JSON.stringify(hostKeys.filter(key=>!panelKeys.includes(key))));
 check('no key is listed twice', new Set(panelKeys).size === panelKeys.length, JSON.stringify(panelKeys));
 
 console.log('\n== the panel cannot switch off the safety surface ==');
 check('there is no "banner off" switch', !panelKeys.some((key) => /^(banner|bannerEnabled|showBanner)$/.test(key)), JSON.stringify(panelKeys));
 check('there is no "escape off" switch', !panelKeys.some((key) => /escape|esc$|cancel/i.test(key)), JSON.stringify(panelKeys));
-check('the footer names the untouched channels', /操作提示、停止与物理 Esc 取消不受这些开关影响/.test(source));
+check('the footer names the untouched channels', /操作提示、停止与物理 Esc 取消不受这些开关影响/.test(panel));
 
 console.log('\n== the control is wired to its own slot and route ==');
 // 现行契约（见 client.js 里的注释与 client-panel-render-test）：合成器上只留「电脑操作」一个芯片，
-// 「效果」去设置左栏的「动画设置」。所以这里断言的是**设置分区**，而不是已删除的旧芯片。
-check('the animation settings section is registered', source.includes("id: 'computer-use-animation'"));
+// 「效果」去设置左栏的「电脑控制插件」。所以这里断言的是**设置分区**，而不是已删除的旧芯片。
+check('the animation settings section is registered', source.includes("id: 'computer-use-settings'"));
 check('the composer keeps exactly the computer-use chip', source.includes("id: 'computer-use', order: 40"));
-check('the settings section and the chip do not share an order', /id: 'computer-use-animation', order: 30/.test(source) && /order: 41/.test(source) === false);
+check('the settings section and the chip do not share an order', /id: 'computer-use-settings', order: 30/.test(source) && /order: 41/.test(source) === false);
 check('it reads the visual preferences route', source.includes('`${ROUTE}/visual-preferences`'));
 check('it posts a values patch', /body: JSON.stringify\(\{ values: patch \}\)/.test(source));
-check('a failed save is reported, not swallowed', /未能保存/.test(source));
-check('a refused key is named', /宿主拒绝了/.test(source));
+check('a failed save is reported, not swallowed', /未能保存/.test(panel));
+check('a refused key is named', /宿主拒绝了/.test(panel));
 
 console.log('\n== the styles the panel needs are present ==');
-for (const className of ['dsh-cu-fx', 'dsh-cu-fx-trigger', 'dsh-cu-fx-panel', 'dsh-cu-fx-row', 'dsh-cu-fx-note', 'dsh-cu-fx-foot']) {
+for (const className of ['dsh-cu-settings', 'dsh-cu-settings-nav', 'dsh-cu-fx-group', 'dsh-cu-fx-row', 'dsh-cu-fx-note', 'dsh-cu-fx-foot']) {
   check(`.${className} has a rule`, source.includes(`.${className}`));
 }
 

@@ -4,8 +4,8 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
-  release:
-    types: [published, edited, deleted]
+  # Pages allows the default branch only. A release event runs on a tag.
+  # Use a manual rebuild after editing or deleting an existing release.
   workflow_dispatch:
 
 permissions:

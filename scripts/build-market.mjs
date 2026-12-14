@@ -77,6 +77,7 @@ a{margin-right:1rem}output{display:block;min-height:1.6em}
 <output id="notice" aria-live="polite"></output>
 <ol><li>打开 DSH 的设置 → 实验性功能，启用「自定义插件市场」。</li>
 <li>在插件市场的「发现」页添加上面的源地址。</li><li>选择「电脑操作」安装或更新。</li></ol>
+<p>若已安装「电脑操作（旧包名）」，请先备份设置，在插件管理中移除旧包，再安装「电脑操作」。已更新的本地目录版可继续使用，无需重复安装。</p>
 <p><a href="${repositoryUrl}">GitHub 仓库</a><a href="${repositoryUrl}/releases/tag/v${latest.version}">当前正式版</a></p>
 <script>
 const source=document.querySelector('#source'),notice=document.querySelector('#notice');
@@ -114,8 +115,8 @@ const index = {
       ? { en: 'Computer Use (legacy package)', zh: '电脑操作（旧包名）' }
       : { en: 'Computer Use', zh: '电脑操作' },
     description: {
-      en: 'Desktop, UI Automation, background browser and isolated app control for DeepSeek Harness on Windows.',
-      zh: '支持前台桌面/UIA、后台浏览器与隔离应用、拟人鼠标和实时侧边栏接管。',
+      en: name === legacyName ? 'Legacy installation. Back up settings and remove this package before installing Computer Use.' : 'Desktop, UI Automation, background browser and isolated app control for DeepSeek Harness on Windows.',
+      zh: name === legacyName ? '旧版保留供回退。升级时请备份设置，移除旧包后安装「电脑操作」。' : '支持前台桌面/UIA、后台浏览器与隔离应用、拟人鼠标和实时侧边栏接管。',
     },
     author: 'LJL454', homepage: repositoryUrl + '#readme', repository: { url: repositoryUrl },
     icon: 'data:image/svg+xml;base64,' + Buffer.from(icon).toString('base64'), versions: releases,

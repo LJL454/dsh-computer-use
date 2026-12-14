@@ -543,7 +543,7 @@ export function apply(ctx, config = {}) {
    * Every `apply()` used to create its own grant table, visibility manager, backend state and
    * the same fixed `/computer-use/*` routes. A second mount therefore failed on the duplicate
    * status route — after it had already registered tools — and the preset that carried it
-   * broke. The claim below happens **before** any of that. It is keyed on `ctx.root` (or a
+   * broke. The claim below happens **before** any of that. It is keyed on the Cordis root (or a
    * per-context fallback for test contexts), so two module copies in one host see the same
    * registry while two independent hosts in one process stay isolated.
    */
@@ -1349,7 +1349,16 @@ export function apply(ctx, config = {}) {
    * 出厂仍为 `auto`：升级不会让既有调用突然开始申请批准。
    */
   const actionDecision = ACTION_DECISIONS.includes(String(config?.actionDecision ?? '')) ? String(config?.actionDecision ?? 'auto') : 'auto';
-  const hostAuthority = createHostAuthority({ connection: () => ctx.get?.('connection') });
+  // DSH 0.3 resolves connection.authentication on the calling Cordis context.
+  // Keep this optional so older and headless profiles can still mount tools.
+  let desktopConnection;
+  ctx.inject?.(['connection', 'connection.authentication'], scoped => {
+    scoped.effect(() => {
+      desktopConnection = scoped.connection;
+      return () => { desktopConnection = undefined; };
+    }, 'computer-use: desktop authentication');
+  });
+  const hostAuthority = createHostAuthority({ connection: () => desktopConnection ?? ctx.get?.('connection') });
   const approvals = createApprovalStore({
     verifyReceipt: hostAuthority.verifyReceipt,
     ttlMs: Number.isFinite(Number(config?.approvalTtlMs)) && Number(config.approvalTtlMs) > 0 ? Number(config.approvalTtlMs) : 120_000,

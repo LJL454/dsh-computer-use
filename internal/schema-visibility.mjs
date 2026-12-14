@@ -95,6 +95,11 @@ function liftRestriction(disposable) {
   else if (typeof disposable?.dispose === 'function') disposable.dispose();
 }
 
+function agentTools(agent) {
+  const ctx = agent?.ctx;
+  return typeof ctx?.get === 'function' ? ctx.get('tools') ?? ('tools' in ctx ? ctx.tools : undefined) : ctx?.tools;
+}
+
 /**
  * @param options.enabled - 配置项 `hideToolSchemasWhenOff !== false`；false 表示保持"一直可见"。
  * @param options.isEnabled - `(sessionId) => boolean`，问这个会话的能力开着没有。
@@ -129,8 +134,12 @@ export function createSchemaVisibility({ enabled, isEnabled, isAgentAuthorized =
    * @returns 候选清单中在这里能解析到的那些。
    */
   function visibleOwnToolNames(agent, candidates = HIDEABLE_TOOL_NAMES) {
-    const tools = agent?.ctx?.tools;
-    if (tools === undefined || typeof tools.get !== 'function') return [];
+    // Cordis 4.2 rejects undeclared property reads. A scoped get() retains
+    // the agent context needed by restrict(). PTC exposes only run_code in
+    // get(), while registered() resolves the underlying tool in either mode.
+    const tools = agentTools(agent);
+    const lookup = tools?.registered ?? tools?.get;
+    if (typeof lookup !== 'function') return [];
     let scope = agent.ctx;
     if (typeof resolveScope === 'function') {
       try {
@@ -143,7 +152,7 @@ export function createSchemaVisibility({ enabled, isEnabled, isAgentAuthorized =
     const names = [];
     for (const name of candidates) {
       try {
-        if (tools.get(name, scope) !== undefined) names.push(name);
+        if (lookup.call(tools, name, scope) !== undefined) names.push(name);
       } catch {
         /* 这份组合不认识的名字，就不去拒绝它 */
       }
@@ -218,7 +227,7 @@ export function createSchemaVisibility({ enabled, isEnabled, isAgentAuthorized =
       return 'visible';
     }
     try {
-      const disposable = agent.ctx.tools.restrict({ deny: names });
+      const disposable = agentTools(agent).restrict({ deny: names });
       hidden.set(key, { disposable, rawKey, allHidden });
       state.set(key, allHidden ? 'hidden' : 'visible');
       if (allHidden) {

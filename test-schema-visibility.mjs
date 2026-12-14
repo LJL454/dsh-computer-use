@@ -86,6 +86,7 @@ function stubContext() {
       disposers.push(fn());
     },
     inject(_names, callback) {
+      if (!_names.every(name => name === 'webServer')) return () => {};
       callback({
         effect(fn) { disposers.push(fn()); },
         webServer: {
@@ -262,12 +263,10 @@ console.log('\nrefusal path converges too (a session older than the listener)');
 
 console.log('\nroute call sites (static, because driving them starts the worker)');
 {
-  const source = readFileSync(join(here, 'index.js'), 'utf8');
+  const source = readFileSync(join(here, 'internal', 'routes', 'web-routes.mjs'), 'utf8');
   const lines = source.split('\n');
   const indexOf = (needle) => lines.findIndex((line) => line.includes(needle));
-  // 这三条断言的是**源码里的不变量**："改授权之后必须紧跟一次可见性同步"，否则一个会话可能
-  // 长期停在错误的状态里。§10 拆分把授权与同步搬进了模块（`sessions.grant` / `visibility.sync`），
-  // 不变量没变，所以这里跟着改的是**写法**，判定距离（6/8 行）保持不变。
+  // 授权后可以同步子代理与指示器，但在向客户端确认之前必须同步工具可见性。
   //
   // 1.39.2 之后这一条链路收紧过一次：路由不再自己 `agentOf(...)` 去抓 agent，而是调
   // `activate` / `deactivate`——因为"找不到 agent 就什么都不做"正是"芯片亮着、工具永远不出现"
@@ -277,14 +276,15 @@ console.log('\nroute call sites (static, because driving them starts the worker)
   const disableLine = indexOf('revokeSession(sessionId, \'the user turned 电脑操作 off\')');
   const activateLine = indexOf('visibility.activate(sessionKey(sessionId))');
   const deactivateLine = indexOf('visibility.deactivate(sessionKey(sessionId))');
-  check('enable branch activates (grant set, then activate within 8 lines)',
-    activateLine > enableLine && activateLine - enableLine <= 8,
+  const nextReply = lines.findIndex((line,i) => i > enableLine && line.includes('sendJson(res,'));
+  check('enable branch activates after the grant and before its response',
+    enableLine >= 0 && activateLine > enableLine && activateLine < nextReply,
     `enable=${enableLine} activate=${activateLine}`);
   check('disable branch deactivates (revoke, then deactivate within 8 lines)',
     deactivateLine > disableLine && deactivateLine - disableLine <= 8,
     `disable=${disableLine} deactivate=${deactivateLine}`);
   check('the refusal path syncs too (older sessions converge)',
-    source.includes('visibility.sync(exec?.agent);'));
+    readFileSync(join(here, 'index.js'), 'utf8').includes('visibility.sync(exec?.agent);'));
   check('the routes never reach for an agent by hand (that is the bug shape)',
     !source.includes('visibility.agentOf('),
     'index.js must call activate/deactivate instead of agentOf');

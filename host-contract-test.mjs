@@ -48,10 +48,10 @@ writePackage(bad, '@deepseek-ai/dsh-tools', '9.9.9', 'throw new Error("boom from
 console.log('== A. manifest keeps the optional peer contract ==');
 const manifest = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8'));
 check('dsh-tools is declared as a peer', () => {
-  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh-tools'], '>=0.2.1-rc.2 <0.3.0');
+  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh-tools'], manifest.engines.dsh);
 });
 check('dsh-scope is declared as a peer', () => {
-  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh-scope'], '>=0.2.1-rc.2 <0.3.0');
+  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh-scope'], manifest.engines.dsh);
 });
 check('both peers are optional, so a package manager does not install a copy', () => {
   assert.equal(manifest.peerDependenciesMeta?.['@deepseek-ai/dsh-tools']?.optional, true);

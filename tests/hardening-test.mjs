@@ -111,7 +111,8 @@ console.log('\n== one owner per host root ==');
   const toolsAfterFirst = first.tools.size;
   const routesAfterFirst = first.routes.size;
   check('the first mount registers tools', toolsAfterFirst > 10, String(toolsAfterFirst));
-  check('and the fixed routes', routesAfterFirst === 4, String(routesAfterFirst));
+  check('and the core routes', ['status','state','doctor','visual-preferences','confirm-action','evidence-ticket']
+    .every(name => first.routes.has('/computer-use/' + name)), String(routesAfterFirst));
 
   plugin.apply(second.ctx, { appLaunch: { enabled: false }, tokenGuard: { enabled: false } });
   check('the second mount registers no tools at all', second.tools.size === 0, String(second.tools.size));
@@ -123,7 +124,10 @@ console.log('\n== one owner per host root ==');
   const status = await callRoute(first.routes.get('/computer-use/status'));
   check('the first instance stays usable', status?.ok === true && status?.runtime?.instance?.packageName === 'dsh-computer-use-ljl454');
   check('the first status counts the duplicate attempt', status?.runtime?.instance?.duplicateAttempts === 1, JSON.stringify(status?.runtime?.instance));
-  check('the first status reports a release identity', typeof status?.runtime?.release?.buildId === 'string' && status.runtime.release.buildId.length === 16, JSON.stringify(status?.runtime?.release));
+  await callRoute(first.routes.get('/computer-use/doctor'));
+  const verified = await callRoute(first.routes.get('/computer-use/status'));
+  check('after verification the release identity matches the production files',
+    verified.runtime.release.buildId === buildReleaseIdentity().buildId, JSON.stringify(verified.runtime.release));
 
   for (const effect of [...first.effects].reverse()) effect.dispose();
   const afterDispose = makeHost(hostRoot);

@@ -6,8 +6,8 @@ import { isHostAttestation } from './host-authority.mjs';
  *
  *   * `/computer-use/trace` 与 `/computer-use/deliverables` 过去只按 `?sessionKey=` 取数据。会话 id 不是秘密
  *     （它出现在每一次工具调用与每一份回执里），所以本机任何进程都能拿别人的 id 读别人的证据；
- *   * 路由没有身份可言：宿主的 web server 把 `(req, res)` 直接交给插件，不带任何 peer / principal
- *     （`dsh-host-webserver` 的 register 只有 handler），所以插件**无法**证明“这是那个会话的人类”。
+ *   * DSH 0.3 的 web server 会传入已认证的 Peer。持有宿主登录身份仍然不能证明某个具体动作
+ *     已经得到了用户批准。
  *
  * 因此这里给的是能力票据，而不是认证：票据在**开启电脑操作**这个动作里签发（那是用户已经做过的、有记录的一步），
  * 只交给那一次 HTTP 应答，绑定会话与用途，带 TTL / 使用次数，会话被撤销时一并作废。读证据要么持票，要么什么都
@@ -230,7 +230,7 @@ export function createQueryTickets({
           loopbackOnly: true,
           lastRemoteAddress: lastProvenance === null ? null : lastProvenance.remoteAddress,
           lastUserAgent: lastProvenance === null ? null : lastProvenance.userAgent,
-          note: 'host-browser-peer means authenticated owner issuance; evidence read tickets do not approve write actions or prove physical human presence',
+          note: 'host-browser-peer and host-desktop-peer identify authenticated owner issuance; evidence read tickets do not approve write actions or prove physical human presence',
         },
       };
     },

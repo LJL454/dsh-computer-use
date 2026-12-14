@@ -1,3 +1,9 @@
+## 3.1.2 适配 DSH 0.3
+
+Windows 桌面版已在 DSH `0.3.0-rc.1` 上验证。修复插件启动时读取 Cordis 根上下文失败、桌面端打开「电脑操作」返回 403，以及 PTC 模式下关闭开关后仍能看到工具绑定的问题。保留旧版宿主的认证路径。
+
+本地覆盖升级后，从「应用」菜单完全退出 DSH 再重新打开。在「插件」里确认版本为 `3.1.2`，然后在需要的会话里打开「电脑操作」。会话开关默认关闭，插件不会自动为其他会话授权。不要同时安装目录版和 npm 版。
+
 ## 通过插件市场安装和更新
 
 在 DeepSeek Harness 的「设置 → 实验性功能」启用「自定义插件市场」，然后在插件市场的「发现」页添加源 `https://ljl454.github.io/dsh-computer-use/index.json`。搜索「电脑操作」即可安装或更新，随后按提示重启 DSH。
@@ -37,8 +43,8 @@
 DeepSeek Harness（DSH）的电脑操作能力：截图、鼠标、键盘、剪贴板、窗口与 UI Automation、应用启动、
 批量动作，以及输入框工具栏里的「电脑操作」开关。
 
-**3.1.1** · Windows 10/11 x64 · DSH `>=0.2.1-rc.2 <0.3.0` · Node `>=20`
-[3.1.1 版本说明](#311-应用后台配置与弹窗防遮挡) · [完整变更](CHANGELOG.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454) · [Release](https://github.com/LJL454/dsh-computer-use/releases)
+**3.1.2** · Windows 10/11 x64 · DSH 0.2.x 和 0.3.x（具体范围见 `package.json`） · Node `>=20`
+[3.1.2 版本说明](#312-适配-dsh-03) · [完整变更](CHANGELOG.md) · [npm](https://www.npmjs.com/package/dsh-computer-use-ljl454) · [Release](https://github.com/LJL454/dsh-computer-use/releases)
 
 > 源码和 npm 使用同一个包名 `dsh-computer-use-ljl454`。通过旧版 ZIP 或自定义源安装的 `@local/dsh-computer-use` 用户，如需转用 npm，请先在 DSH 插件管理中移除旧包，再安装 npm 包。
 
@@ -48,14 +54,14 @@ DeepSeek Harness（DSH）的电脑操作能力：截图、鼠标、键盘、剪�
 
 ### 方式一：npm
 
-以下命令安装已发布的 3.1.1 用户版。
+从 `@local/dsh-computer-use` 迁移到公开包时，请先备份设置，在插件管理中移除旧包，再安装 `dsh-computer-use-ljl454`。已按本地目录升级到 3.1.2 的用户可以继续使用原安装，无需重复安装。
 
 ```powershell
 # 装进 DSH 的 profile（把桌面能力交给宿主管理）
-dsh plugin --profile desktop add dsh-computer-use-ljl454@3.1.1
+dsh plugin --profile desktop add dsh-computer-use-ljl454@3.1.2
 
 # 或者作为当前项目的依赖（自己写脚本、跑测试时用）
-npm install dsh-computer-use-ljl454@3.1.1
+npm install dsh-computer-use-ljl454@3.1.2
 ```
 
 更新：
@@ -66,7 +72,7 @@ dsh plugin --profile desktop add dsh-computer-use-ljl454@latest
 npm update dsh-computer-use-ljl454
 ```
 
-`@latest` 或省略版本号取当前最新版；要锁版本就写全 `@1.50.1`。升级后同样需要重启宿主，
+`@latest` 或省略版本号取当前最新版；要锁版本就写全 `@3.1.2`。升级后同样需要重启宿主，
 并跑一次 `doctor`（见「装完先看什么」）。
 
 ### 方式二：GitHub Release 的 tarball
@@ -365,7 +371,7 @@ A 会话没有持键记录时，关闭 A **不会**释放 B 正在写入的输�
 
 | 维度 | 已验证 / 要求 |
 | --- | --- |
-| DSH desktop/runtime | `0.2.1-rc.3` 桌面（ASAR）与 `0.2.1-rc.2`（npm / npx / pnpm dlx）实测通过；声明 `engines.dsh: >=0.2.1-rc.2 <0.3.0` |
+| DSH desktop/runtime | `0.3.0-rc.1` Windows 桌面运行时通过会话开关和工具调用验证。旧版兼容范围见 `package.json` 的 `engines.dsh`。 |
 | Node（宿主内） | `>=20` 可加载桌面能力；完整浏览器能力需要全局 `WebSocket`（Node 22+ 稳定） |
 | 开发/测试 Node | `>=22.15.0`（测试使用 `node:module.registerHooks`） |
 | 操作系统 | Windows 10/11 x64；SendInput + GDI + UI Automation |

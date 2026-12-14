@@ -31,7 +31,7 @@ export function mountWebRoutes(rt) {
       state.webServerMounted = true;
       return () => { state.webServerMounted = false; };
     }, 'computer-use: webServer presence');
-    const registerRoute = route => scoped.webServer.register({ ...route, handler: (req, res) => {
+    const registerRoute = route => scoped.webServer.register({ ...route, auth: 'required', handler: (req, res, peer) => {
       const suffix = route.path.slice(ROUTE.length);
       const protectedRoute = suffix === CONFIRM_PANEL_PATH || [
         '/confirm', '/confirm-level', '/confirm-action', '/evidence-ticket', '/identity', '/foreground', '/watch',
@@ -44,7 +44,7 @@ export function mountWebRoutes(rt) {
       ].includes(suffix)
         || (suffix === '/state' && req.method !== 'GET');
       if (protectedRoute) {
-        try { hostAuthority.admit(req); }
+        try { hostAuthority.admit(req, peer); }
         catch (error) { sendJson(res, error.status ?? 403, { ok: false, code: error.code, error: error.message }); return; }
       }
       return route.handler(req, res);
